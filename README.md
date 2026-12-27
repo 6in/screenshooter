@@ -2,6 +2,8 @@
 
 画面のキャプチャと、その場での注釈・加工ができる Windows アプリです。仕様は [docs/spec.md](docs/spec.md) を参照してください。
 
+![編集画面。左でプロジェクトと画像を選び、右で矩形・矢印・連番・モザイクなどを書き込む](docs/images/editor.png)
+
 ## インストール
 
 Windows 10 / 11（x64）で動きます。
@@ -19,6 +21,7 @@ Windows 10 / 11（x64）で動きます。
 dotnet run --project src/Screenshooter                              # 実行
 dotnet run --project tests/Screenshooter.Tests                      # テスト
 dotnet publish src/Screenshooter -c Release -o publish              # publish\Screenshooter.exe を作成
+dotnet run --project tests/Screenshooter.Tests -- --readme-shot docs/images/editor.png   # 上の画像を撮り直す
 ```
 
 `--tray` を付けて起動すると、編集画面を開かずトレイに常駐します。

@@ -15,13 +15,18 @@ internal static class Program
     internal static string _temp = "";
 
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         _temp = Path.Combine(Path.GetTempPath(), "screenshooter-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_temp);
         try
         {
+            if (args is ["--readme-shot", var shot])
+            {
+                ReadmeShot.Save(shot, _temp);
+                return 0;
+            }
             Test("無編集の出力は元画像と画素が一致する", UneditedIsIdentical);
             Test("プロジェクト配下に画像フォルダができる", FolderLayout);
             Test("プロジェクト名の検証", ProjectNames);

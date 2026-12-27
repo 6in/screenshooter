@@ -86,7 +86,7 @@ internal static class UiTest
         }
     }
 
-    private static void Pump()
+    internal static void Pump()
     {
         var frame = new DispatcherFrame();
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => frame.Continue = false);
