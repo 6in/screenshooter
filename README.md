@@ -2,7 +2,18 @@
 
 画面のキャプチャと、その場での注釈・加工ができる Windows アプリです。仕様は [docs/spec.md](docs/spec.md) を参照してください。
 
-必要なもの: Windows 10 / 11、.NET 10 SDK（実行だけなら .NET 10 デスクトップ ランタイム）
+## インストール
+
+Windows 10 / 11（x64）で動きます。
+
+1. [.NET 10 デスクトップ ランタイム (x64)](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) を入れます（[直接ダウンロード](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe)）。
+2. [Releases](https://github.com/6in/screenshooter/releases/latest) から `Screenshooter-x.y.z-setup.exe` をダウンロードして実行します。
+
+コード署名をしていないため、実行時に Windows の警告が出ることがあります。
+
+## 開発
+
+.NET 10 SDK が必要です。
 
 ```powershell
 dotnet run --project src/Screenshooter                              # 実行
@@ -11,6 +22,8 @@ dotnet publish src/Screenshooter -c Release -o publish              # publish\Sc
 ```
 
 `--tray` を付けて起動すると、編集画面を開かずトレイに常駐します。
+
+## キー操作
 
 | キー | 操作 |
 |---|---|
@@ -21,6 +34,15 @@ dotnet publish src/Screenshooter -c Release -o publish              # publish\Sc
 | Ctrl+Shift+D / Ctrl+D | 画像を複製 / 図形を複製 |
 | Ctrl+Z / Ctrl+Y | 元に戻す / やり直し |
 | Ctrl+ホイール、Ctrl+0、Ctrl+1 | 拡大縮小、全体表示、等倍 |
+
+## リリース
+
+`v0.1.0` のようなタグを送ると、GitHub Actions がテスト、セットアップ EXE の作成、インストールの検証を行い、Releases に公開します。
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
 
 ## ライセンス
 

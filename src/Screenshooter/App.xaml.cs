@@ -9,6 +9,7 @@ namespace Screenshooter;
 public partial class App : Application
 {
     private Mutex? _mutex;
+    private Mutex? _runningMark;
     private EventWaitHandle? _showSignal;
     private MainWindow? _main;
 
@@ -26,6 +27,9 @@ public partial class App : Application
             Shutdown();
             return;
         }
+
+        // セットアップが起動中かどうかを調べるための目印（installer/Screenshooter.iss の AppMutex）
+        _runningMark = new Mutex(false, "Screenshooter-Running");
 
         DispatcherUnhandledException += (_, args) =>
         {
