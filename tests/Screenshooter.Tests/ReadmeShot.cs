@@ -32,6 +32,7 @@ internal static class ReadmeShot
             d.Shapes.Add(new() { Kind = ShapeKind.Step, X1 = 236, Y1 = 158, Number = 1, FontSize = 26, Stroke = "#FF1E6FEB" });
             d.Shapes.Add(new() { Kind = ShapeKind.Step, X1 = 236, Y1 = 238, Number = 2, FontSize = 26, Stroke = "#FF1E6FEB" });
             d.Shapes.Add(new() { Kind = ShapeKind.Step, X1 = 236, Y1 = 318, Number = 3, FontSize = 26, Stroke = "#FF1E6FEB" });
+            d.Shapes.Add(new() { Kind = ShapeKind.Cursor, X1 = 492, Y1 = 420, Cursor = CursorShape.Hand, CursorSize = 44 });
         });
         project.Data.ActiveTab = project.Data.OpenTabs[^1];
         store.SaveProject(project);

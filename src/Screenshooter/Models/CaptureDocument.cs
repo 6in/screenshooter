@@ -5,7 +5,9 @@ using System.Windows;
 
 namespace Screenshooter.Models;
 
-public enum ShapeKind { Rectangle, Ellipse, Arrow, Text, Step, Redaction }
+public enum ShapeKind { Rectangle, Ellipse, Arrow, Text, Step, Redaction, Cursor }
+
+public enum CursorShape { Arrow, Hand, Text, ResizeHorizontal, ResizeVertical, ResizeDiagonalDown, ResizeDiagonalUp, Move }
 
 public enum RedactionMode { Mosaic, Blur, Fill }
 
@@ -17,7 +19,7 @@ public sealed class ShapeItem
     public string Id { get; set; } = NewId();
     public ShapeKind Kind { get; set; }
 
-    // 矩形・楕円・モザイク: 対角の2点 / 矢印: 始点と終点 / テキスト: 左上(1のみ) / 連番: 中心(1のみ)
+    // 矩形・楕円・モザイク: 対角の2点 / 矢印: 始点と終点 / テキスト: 左上(1のみ) / 連番: 中心(1のみ) / カーソル: 指す位置(1のみ)
     public double X1 { get; set; }
     public double Y1 { get; set; }
     public double X2 { get; set; }
@@ -38,6 +40,10 @@ public sealed class ShapeItem
     public RedactionMode Redaction { get; set; }
     /// <summary>モザイクの1マス、またはぼかし半径（ピクセル）。</summary>
     public int Strength { get; set; } = 24;
+
+    public CursorShape Cursor { get; set; }
+    /// <summary>カーソルの大きさ（ピクセル）。Windows の標準は 32。</summary>
+    public double CursorSize { get; set; }
 
     [JsonIgnore]
     public Rect Box => new(new Point(X1, Y1), new Point(X2, Y2));

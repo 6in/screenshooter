@@ -180,6 +180,9 @@ internal static class Program
         text.Text = "日本語\n2行目";
         s.AddShape(text);
         s.AddShape(Shape(ShapeKind.Arrow, 5, 5, 90, 90));
+        var cursor = Shape(ShapeKind.Cursor, 40, 40, 40, 40);
+        (cursor.Cursor, cursor.CursorSize) = (CursorShape.Hand, 48);
+        s.AddShape(cursor);
         s.Edit(() => { s.Doc.Gray = GrayMode.ImageOnly; s.Doc.SetCrop(new Rect(10, 10, 100, 50)); s.Doc.SetOutputSize(200, 100); });
         _ = s.BaseImage;
         s.Save();
@@ -187,6 +190,7 @@ internal static class Program
         var d = store.LoadDocument(e);
         Check(d.ToJson() == s.Doc.ToJson(), "読み戻した内容が違う");
         Check(d.Shapes[0].Text == "日本語\n2行目", "文字が違う");
+        Check(d.Shapes[2] is { Kind: ShapeKind.Cursor, Cursor: CursorShape.Hand, CursorSize: 48 }, "カーソルが違う");
         Check(File.Exists(e.ThumbnailPath), "サムネイルがない");
         Check(before.SequenceEqual(File.ReadAllBytes(e.OriginalPath)), "元画像が変わった");
     }
@@ -211,6 +215,11 @@ internal static class Program
         var n = Shape(ShapeKind.Step, 100, 60, 100, 60);
         n.Number = 1;
         Check(Near(At(Render(src, Doc(src, n)), 84, 60), Red), "連番");
+        var red = Solid(Red);
+        var c = Shape(ShapeKind.Cursor, 100, 60, 100, 60);
+        c.CursorSize = 64;
+        r = Render(red, Doc(red, c));
+        Check(At(r, 106, 80) == Colors.White && Near(At(r, 96, 60), Red) && Near(At(r, 110, 60), Red), "カーソル");
     }
 
     private static void GrayModes()

@@ -56,7 +56,7 @@ internal static class UiTest
             Check(session.Doc.Shapes.Count == 1 && Math.Abs(session.Doc.Shapes[0].X2 - 250) < 1, "矩形を描けない");
             Shot(w, "selected");
 
-            foreach (var tool in new[] { "Select", "Rectangle", "Arrow", "Text", "Step", "Redaction", "Crop" })
+            foreach (var tool in new[] { "Select", "Rectangle", "Arrow", "Text", "Step", "Cursor", "Redaction", "Crop" })
             {
                 session.Selected = session.Doc.Shapes[0];
                 Pick(tool);
@@ -80,6 +80,23 @@ internal static class UiTest
             Check(view.Session != session && view.Session!.Doc.Shapes.Count == 4, "複製が新しいタブで開かない");
             Check(store.LoadEntries(project).Count == 2, "複製がプロジェクトに追加されない");
             Shot(w, "duplicated");
+            var copied = view.Session!;
+            ComboBox kinds = (ComboBox)w.FindName("CursorBox");
+            Slider size = (Slider)w.FindName("CursorSizeSlider");
+            Pick("Cursor");
+            kinds.SelectedIndex = (int)CursorShape.Hand;
+            size.Value = 48;
+            canvas.PointerDown(P(120, 250)); canvas.PointerUp(); Pump();
+            canvas.PointerDown(P(300, 330)); canvas.PointerUp(); Pump();
+            var cursors = copied.Doc.Shapes.Where(s => s.Kind == ShapeKind.Cursor).ToList();
+            Check(cursors.Count == 2 && Math.Abs(cursors[0].X1 - 120) < 1 && Math.Abs(cursors[1].Y1 - 330) < 1, "カーソルを2つ置けない");
+            kinds.SelectedIndex = (int)CursorShape.Move;
+            size.Value = 96;
+            Check(cursors[0] is { Cursor: CursorShape.Hand, CursorSize: 48 } && cursors[1] is { Cursor: CursorShape.Move, CursorSize: 96 }, "選択中のカーソルだけが変わらない");
+            Pick("Select");
+            Drag(P(122, 262), P(152, 272));
+            Check(copied.Selected == cursors[0] && Math.Abs(cursors[0].X1 - 150) < 1 && kinds.SelectedIndex == (int)CursorShape.Hand, "カーソルを選んで動かせない");
+            Shot(w, "cursor-tool");
             Settings(w);
             Timer(w, settings);
         }

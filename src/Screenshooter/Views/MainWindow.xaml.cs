@@ -54,6 +54,7 @@ public partial class MainWindow : Window
 
         ProjectList.ItemsSource = _projects;
         EntryList.ItemsSource = _entries;
+        if (settings.Style.CursorSize <= 0) settings.Style.CursorSize = ScreenCursor.CurrentSize(); // 最初は画面と同じ大きさ
         Editor.Canvas.ShapeStyle = settings.Style;
         FontBox.ItemsSource = Fonts.SystemFontFamilies.Select(DisplayFontName).Distinct().Order().ToList();
 
@@ -771,6 +772,8 @@ public partial class MainWindow : Window
     private void Strength_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) => ApplyStyle(s => s.Strength = (int)Math.Round(e.NewValue), "strength");
     private void Width_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) => ApplyStyle(s => s.StrokeWidth = Math.Round(e.NewValue), "width");
     private void FontSize_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) => ApplyStyle(s => s.FontSize = Math.Round(e.NewValue), "fontsize");
+    private void Cursor_Changed(object sender, SelectionChangedEventArgs e) => ApplyStyle(s => s.Cursor = (CursorShape)Math.Max(0, CursorBox.SelectedIndex));
+    private void CursorSize_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) => ApplyStyle(s => s.CursorSize = Math.Round(e.NewValue), "cursorsize");
     private void Font_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (FontBox.SelectedItem is string name) ApplyStyle(s => s.FontFamily = name);
@@ -813,6 +816,7 @@ public partial class MainWindow : Window
             Tool.Arrow => ShapeKind.Arrow,
             Tool.Text => ShapeKind.Text,
             Tool.Step => ShapeKind.Step,
+            Tool.Cursor => ShapeKind.Cursor,
             Tool.Redaction => ShapeKind.Redaction,
             _ => null,
         };
@@ -822,11 +826,12 @@ public partial class MainWindow : Window
         bool redaction = kind == ShapeKind.Redaction;
         Show(PropRedaction, redaction);
         Show(PropStrength, redaction && v.Redaction != RedactionMode.Fill);
-        Show(PropStroke, kind != null && (!redaction || v.Redaction == RedactionMode.Fill));
+        Show(PropStroke, kind is not (null or ShapeKind.Cursor) && (!redaction || v.Redaction == RedactionMode.Fill));
         Show(PropFill, kind is ShapeKind.Rectangle or ShapeKind.Ellipse or ShapeKind.Text);
         Show(PropWidth, kind is ShapeKind.Rectangle or ShapeKind.Ellipse or ShapeKind.Arrow);
         Show(PropFont, kind == ShapeKind.Text);
         Show(PropFontSize, kind is ShapeKind.Text or ShapeKind.Step);
+        Show(PropCursor, kind == ShapeKind.Cursor);
         Show(PropActions, selected != null);
         Show(PropHint, kind == null);
         PropHint.Text = Editor.Canvas.Tool == Tool.Crop ? "残したい範囲をドラッグしてください。" : "図形をクリックすると、色や太さを変更できます。";
@@ -840,6 +845,9 @@ public partial class MainWindow : Window
         FillButton.SelectedColor = v.Fill;
         WidthSlider.Value = v.StrokeWidth;
         WidthText.Text = $"{v.StrokeWidth:0}";
+        CursorBox.SelectedIndex = (int)v.Cursor;
+        CursorSizeSlider.Value = v.CursorSize;
+        CursorSizeText.Text = $"{v.CursorSize:0}";
         FontBox.SelectedItem = v.FontFamily;
         FontSizeSlider.Value = v.FontSize;
         FontSizeText.Text = $"{v.FontSize:0}";
@@ -897,6 +905,7 @@ public partial class MainWindow : Window
             case Key.A: SelectTool(Tool.Arrow); return true;
             case Key.T: SelectTool(Tool.Text); return true;
             case Key.N: SelectTool(Tool.Step); return true;
+            case Key.P: SelectTool(Tool.Cursor); return true;
             case Key.M: SelectTool(Tool.Redaction); return true;
             case Key.C: SelectTool(Tool.Crop); return true;
             case Key.Delete or Key.Back: s.DeleteSelected(); return true;

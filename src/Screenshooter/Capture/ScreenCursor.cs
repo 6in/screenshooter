@@ -1,11 +1,12 @@
 using System.Runtime.InteropServices;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Microsoft.Win32;
+using Screenshooter.Models;
+using Screenshooter.Services;
 using Gdi = System.Drawing;
-using Gdi2D = System.Drawing.Drawing2D;
 
 namespace Screenshooter.Capture;
-
-internal enum CursorShape { Arrow, Hand, Text, ResizeHorizontal, ResizeVertical, ResizeDiagonalDown, ResizeDiagonalUp, Move }
 
 /// <summary>
 /// ある瞬間のマウスカーソルの種類と位置。画面の取得では写らないため、後から描き込む。
@@ -37,6 +38,13 @@ internal sealed record ScreenCursor(CursorShape Shape, int X, int Y, int Size)
         return CursorShape.Arrow;
     }
 
+    /// <summary>今いるモニターでの、カーソルの表示上の大きさ。</summary>
+    public static int CurrentSize()
+    {
+        NativeMethods.GetCursorPos(out var p);
+        return DisplayedSize(p);
+    }
+
     /// <summary>画面に表示される大きさを、Windows のポインターサイズと拡大率から求める。</summary>
     private static int DisplayedSize(NativeMethods.POINT p)
     {
@@ -50,75 +58,20 @@ internal sealed record ScreenCursor(CursorShape Shape, int X, int Y, int Size)
     /// <param name="top">画像の左上にあたる画面上の位置。</param>
     public void Draw(Gdi.Graphics g, int left, int top)
     {
-        var state = g.Save();
-        g.SmoothingMode = Gdi2D.SmoothingMode.AntiAlias;
-        g.PixelOffsetMode = Gdi2D.PixelOffsetMode.HighQuality;
-        g.TranslateTransform(X - left, Y - top);
-        g.ScaleTransform(Size / 32f, Size / 32f);
+        // 指す位置を中心にした、カーソルが必ず収まる大きさの透明な画像に描いてから重ねる
+        int side = Size * 2;
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen()) CursorArt.Draw(dc, Shape, new System.Windows.Point(Size, Size), Size);
+        var image = new RenderTargetBitmap(side, side, 96, 96, PixelFormats.Pbgra32);
+        image.Render(visual);
 
-        // 縁をまとめて描いてから中を塗ると、重なった部品が1つの形に見える
-        var parts = Parts();
-        using (var edge = new Gdi.Pen(Gdi.Color.Black, 2.2f) { LineJoin = Gdi2D.LineJoin.Round })
-            foreach (var p in parts) g.DrawPath(edge, p);
-        foreach (var p in parts) g.FillPath(Gdi.Brushes.White, p);
-        if (Shape == CursorShape.Hand)
-        {
-            using var line = new Gdi.Pen(Gdi.Color.Black, 0.9f) { StartCap = Gdi2D.LineCap.Round, EndCap = Gdi2D.LineCap.Round };
-            foreach (var x in new[] { 2.1f, 5.5f, 8.8f }) g.DrawLine(line, x, 9.5f, x, 13.5f);
-        }
-        foreach (var p in parts) p.Dispose();
-        g.Restore(state);
+        using var bmp = new Gdi.Bitmap(side, side, Gdi.Imaging.PixelFormat.Format32bppPArgb);
+        var area = new Gdi.Rectangle(0, 0, side, side);
+        var data = bmp.LockBits(area, Gdi.Imaging.ImageLockMode.WriteOnly, bmp.PixelFormat);
+        try { image.CopyPixels(System.Windows.Int32Rect.Empty, data.Scan0, data.Stride * side, data.Stride); }
+        finally { bmp.UnlockBits(data); }
+        g.DrawImage(bmp, new Gdi.Rectangle(X - Size - left, Y - Size - top, side, side), area, Gdi.GraphicsUnit.Pixel);
     }
-
-    /// <summary>指す位置を原点とし、標準の大きさ（32）で表した形。</summary>
-    private List<Gdi2D.GraphicsPath> Parts() => Shape switch
-    {
-        CursorShape.Hand =>
-        [
-            Bar(-1.4f, 1, 3.5f, 16), Bar(2.1f, 7, 3.4f, 10), Bar(5.5f, 7.8f, 3.3f, 10), Bar(8.8f, 9.2f, 3, 9),
-            Bar(-1.4f, 11, 13.2f, 11.5f, 3.5f), Turned(-40, 1.2f, 18, Bar(-1.6f, -9, 3.4f, 10)),
-        ],
-        CursorShape.Text => [Polygon(-3.5f, -9, 3.5f, -9, 3.5f, -7.8f, 0.7f, -7.8f, 0.7f, 7.8f, 3.5f, 7.8f, 3.5f, 9, -3.5f, 9, -3.5f, 7.8f, -0.7f, 7.8f, -0.7f, -7.8f, -3.5f, -7.8f)],
-        CursorShape.ResizeHorizontal => [DoubleArrow(0)],
-        CursorShape.ResizeVertical => [DoubleArrow(90)],
-        CursorShape.ResizeDiagonalDown => [DoubleArrow(45)],
-        CursorShape.ResizeDiagonalUp => [DoubleArrow(-45)],
-        CursorShape.Move => [DoubleArrow(0), DoubleArrow(90)],
-        _ => [Polygon(1, 1.8f, 1, 18, 4.8f, 14.5f, 7.4f, 20.4f, 10.1f, 19.2f, 7.6f, 13.4f, 12.7f, 13.4f)],
-    };
-
-    private static Gdi2D.GraphicsPath DoubleArrow(float angle) =>
-        Turned(angle, 0, 0, Polygon(-10.5f, 0, -6, -4.5f, -6, -1.1f, 6, -1.1f, 6, -4.5f, 10.5f, 0, 6, 4.5f, 6, 1.1f, -6, 1.1f, -6, 4.5f));
-
-    private static Gdi2D.GraphicsPath Polygon(params float[] xy)
-    {
-        var p = new Gdi2D.GraphicsPath();
-        p.AddPolygon(xy.Chunk(2).Select(a => new Gdi.PointF(a[0], a[1])).ToArray());
-        return p;
-    }
-
-    /// <summary>角の丸い棒。半径を省くと、端が半円になる。</summary>
-    private static Gdi2D.GraphicsPath Bar(float x, float y, float w, float h, float? radius = null)
-    {
-        float d = (radius ?? w / 2) * 2;
-        var p = new Gdi2D.GraphicsPath();
-        p.AddArc(x, y, d, d, 180, 90);
-        p.AddArc(x + w - d, y, d, d, 270, 90);
-        p.AddArc(x + w - d, y + h - d, d, d, 0, 90);
-        p.AddArc(x, y + h - d, d, d, 90, 90);
-        p.CloseFigure();
-        return p;
-    }
-
-    private static Gdi2D.GraphicsPath Turned(float angle, float x, float y, Gdi2D.GraphicsPath path)
-    {
-        using var m = new Gdi2D.Matrix();
-        m.Translate(x, y);
-        m.Rotate(angle);
-        path.Transform(m);
-        return path;
-    }
-
     [StructLayout(LayoutKind.Sequential)]
     private struct CURSORINFO { public int Size, Flags; public IntPtr Cursor; public NativeMethods.POINT Position; }
 

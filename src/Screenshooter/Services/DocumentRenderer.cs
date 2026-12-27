@@ -74,6 +74,9 @@ public static class DocumentRenderer
                     light ? Brushes.Black : Brushes.White, FontWeights.Bold);
                 dc.DrawText(t, new Point(s.X1 - t.Width / 2, s.Y1 - t.Height / 2));
                 break;
+            case ShapeKind.Cursor:
+                CursorArt.Draw(dc, s.Cursor, new Point(s.X1, s.Y1), CursorSize(s));
+                break;
             // Redaction は画像側に焼き込み済み
         }
     }
@@ -81,6 +84,8 @@ public static class DocumentRenderer
     // ---- 形状 ----
 
     public static double StepRadius(ShapeItem s) => s.FontSize * 0.85;
+
+    private static double CursorSize(ShapeItem s) => Math.Clamp(s.CursorSize, 8, 2000);
 
     public static Rect Bounds(ShapeItem s)
     {
@@ -94,6 +99,8 @@ public static class DocumentRenderer
             case ShapeKind.Step:
                 double radius = StepRadius(s);
                 return new Rect(s.X1 - radius, s.Y1 - radius, radius * 2, radius * 2);
+            case ShapeKind.Cursor:
+                return CursorArt.Bounds(s.Cursor, new Point(s.X1, s.Y1), CursorSize(s));
             default:
                 return s.Box;
         }
@@ -144,6 +151,8 @@ public static class DocumentRenderer
                        || ArrowGeometry(s).FillContains(p);
             case ShapeKind.Step:
                 return (p - new Point(s.X1, s.Y1)).Length <= StepRadius(s) + tolerance;
+            case ShapeKind.Cursor:
+                return Rect.Inflate(Bounds(s), tolerance, tolerance).Contains(p);
             default:
                 return Bounds(s).Contains(p);
         }

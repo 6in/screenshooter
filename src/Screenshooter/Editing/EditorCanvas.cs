@@ -6,7 +6,7 @@ using Screenshooter.Services;
 
 namespace Screenshooter.Editing;
 
-public enum Tool { Select, Rectangle, Ellipse, Arrow, Text, Step, Redaction, Crop }
+public enum Tool { Select, Rectangle, Ellipse, Arrow, Text, Step, Cursor, Redaction, Crop }
 
 /// <summary>画像と図形を表示し、マウスで編集する領域。</summary>
 public sealed class EditorCanvas : FrameworkElement
@@ -165,6 +165,7 @@ public sealed class EditorCanvas : FrameworkElement
                 return [ToView(new Point(s.X1, s.Y1)), ToView(new Point(s.X2, s.Y2))];
             case ShapeKind.Text:
             case ShapeKind.Step:
+            case ShapeKind.Cursor:
                 return [];
             default:
                 var r = ToView(s.Box);
@@ -216,7 +217,7 @@ public sealed class EditorCanvas : FrameworkElement
         }
 
         // 描画とトリミングは画像の外からドラッグを始められるよう、離したときに判定する
-        if (_startedOutside && (_tool is Tool.Select or Tool.Text or Tool.Step))
+        if (_startedOutside && (_tool is Tool.Select or Tool.Text or Tool.Step or Tool.Cursor))
         {
             OutsideClicked?.Invoke();
             return;
@@ -241,6 +242,10 @@ public sealed class EditorCanvas : FrameworkElement
                 var step = NewShape(ShapeKind.Step);
                 step.Number = _session.Doc.NextStepNumber();
                 _session.AddShape(step);
+                break;
+
+            case Tool.Cursor:
+                _session.AddShape(NewShape(ShapeKind.Cursor));
                 break;
 
             case Tool.Crop:
