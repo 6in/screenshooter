@@ -21,3 +21,7 @@ dotnet publish src/Screenshooter -c Release -o publish              # publish\Sc
 | Ctrl+Shift+D / Ctrl+D | 画像を複製 / 図形を複製 |
 | Ctrl+Z / Ctrl+Y | 元に戻す / やり直し |
 | Ctrl+ホイール、Ctrl+0、Ctrl+1 | 拡大縮小、全体表示、等倍 |
+
+## ライセンス
+
+[MIT License](LICENSE)
