@@ -1,0 +1,178 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Screenshooter.Models;
+
+namespace Screenshooter.Services;
+
+/// <summary>編集内容の描画。画面表示と画像出力の両方で使う。</summary>
+public static class DocumentRenderer
+{
+    private const double TextPadding = 6;
+
+    /// <summary>出力サイズで描画した画像を返す。サイズを指定すると、その大きさに縮める。</summary>
+    public static BitmapSource Render(CaptureDocument doc, BitmapSource baseImage, int? width = null, int? height = null)
+    {
+        int w = width ?? doc.FinalWidth, h = height ?? doc.FinalHeight;
+        var visual = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
+        using (var dc = visual.RenderOpen())
+        {
+            var crop = doc.CropRect;
+            dc.PushTransform(new ScaleTransform((double)w / crop.Width, (double)h / crop.Height));
+            dc.PushTransform(new TranslateTransform(-crop.X, -crop.Y));
+            DrawContent(dc, doc, baseImage);
+        }
+        var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(visual);
+        var result = new FormatConvertedBitmap(rtb, PixelFormats.Bgr24, null, 0);
+        result.Freeze();
+        return result;
+    }
+
+    public static BitmapSource RenderThumbnail(CaptureDocument doc, BitmapSource baseImage, int maxW = 320, int maxH = 200)
+    {
+        double k = Math.Min(1, Math.Min((double)maxW / doc.FinalWidth, (double)maxH / doc.FinalHeight));
+        return Render(doc, baseImage, Math.Max(1, (int)(doc.FinalWidth * k)), Math.Max(1, (int)(doc.FinalHeight * k)));
+    }
+
+    /// <summary>元画像のピクセル座標系で、画像と図形を描く。</summary>
+    public static void DrawContent(DrawingContext dc, CaptureDocument doc, BitmapSource baseImage, string? hiddenId = null)
+    {
+        var c = doc.CropRect;
+        dc.DrawImage(baseImage, new Rect(c.X, c.Y, c.Width, c.Height));
+        foreach (var s in doc.Shapes)
+            if (s.Id != hiddenId) DrawShape(dc, s, doc.Gray == GrayMode.All);
+    }
+
+    private static void DrawShape(DrawingContext dc, ShapeItem s, bool gray)
+    {
+        var stroke = MakeBrush(s.Stroke, gray);
+        var fill = s.Fill == null ? null : MakeBrush(s.Fill, gray);
+        switch (s.Kind)
+        {
+            case ShapeKind.Rectangle:
+            case ShapeKind.Ellipse:
+                var pen = new Pen(stroke, s.StrokeWidth) { LineJoin = PenLineJoin.Round };
+                dc.DrawGeometry(fill, pen, Outline(s));
+                break;
+            case ShapeKind.Arrow:
+                dc.DrawGeometry(stroke, null, ArrowGeometry(s));
+                break;
+            case ShapeKind.Text:
+                if (fill != null) dc.DrawRoundedRectangle(fill, null, Bounds(s), 4, 4);
+                dc.DrawText(MakeText(s, stroke), new Point(s.X1, s.Y1));
+                break;
+            case ShapeKind.Step:
+                double r = StepRadius(s);
+                var c = ParseColor(s.Stroke, gray);
+                bool light = ImageProcessor.Luminance(c.R, c.G, c.B) > 160;
+                dc.DrawEllipse(stroke, new Pen(light ? Brushes.Black : Brushes.White, Math.Max(1.5, r * 0.1)),
+                    new Point(s.X1, s.Y1), r, r);
+                var t = MakeText(s.Number.ToString(), "Segoe UI", s.FontSize * (s.Number > 99 ? 0.65 : s.Number > 9 ? 0.85 : 1),
+                    light ? Brushes.Black : Brushes.White, FontWeights.Bold);
+                dc.DrawText(t, new Point(s.X1 - t.Width / 2, s.Y1 - t.Height / 2));
+                break;
+            // Redaction は画像側に焼き込み済み
+        }
+    }
+
+    // ---- 形状 ----
+
+    public static double StepRadius(ShapeItem s) => s.FontSize * 0.85;
+
+    public static Rect Bounds(ShapeItem s)
+    {
+        switch (s.Kind)
+        {
+            case ShapeKind.Text:
+                var t = MakeText(s, Brushes.Black);
+                var r = new Rect(s.X1, s.Y1, Math.Max(t.WidthIncludingTrailingWhitespace, 8), t.Height);
+                r.Inflate(TextPadding, TextPadding / 2);
+                return r;
+            case ShapeKind.Step:
+                double radius = StepRadius(s);
+                return new Rect(s.X1 - radius, s.Y1 - radius, radius * 2, radius * 2);
+            default:
+                return s.Box;
+        }
+    }
+
+    private static Geometry Outline(ShapeItem s) =>
+        s.Kind == ShapeKind.Ellipse ? new EllipseGeometry(s.Box) : new RectangleGeometry(s.Box);
+
+    private static Geometry ArrowGeometry(ShapeItem s)
+    {
+        Point a = new(s.X1, s.Y1), b = new(s.X2, s.Y2);
+        var v = b - a;
+        double len = v.Length;
+        if (len < 0.5) return Geometry.Empty;
+        v /= len;
+        var n = new Vector(-v.Y, v.X);
+        double head = Math.Min(len, Math.Max(12, s.StrokeWidth * 4));
+        double half = head * 0.5, w = Math.Min(s.StrokeWidth / 2, half);
+        var neck = b - v * head * 0.85;
+
+        var g = new StreamGeometry { FillRule = FillRule.Nonzero };
+        using (var ctx = g.Open())
+        {
+            ctx.BeginFigure(a + n * w, true, true);
+            ctx.LineTo(neck + n * w, true, false);
+            ctx.LineTo(b - v * head + n * half, true, false);
+            ctx.LineTo(b, true, false);
+            ctx.LineTo(b - v * head - n * half, true, false);
+            ctx.LineTo(neck - n * w, true, false);
+            ctx.LineTo(a - n * w, true, false);
+        }
+        return g;
+    }
+
+    /// <summary>点が図形に当たるか。strict でなければ、塗りのない図形の内側も当たりとする。</summary>
+    public static bool HitTest(ShapeItem s, Point p, double tolerance, bool strict)
+    {
+        switch (s.Kind)
+        {
+            case ShapeKind.Rectangle:
+            case ShapeKind.Ellipse:
+                var g = Outline(s);
+                if ((s.Fill != null || !strict) && g.FillContains(p)) return true;
+                return g.StrokeContains(new Pen(Brushes.Black, s.StrokeWidth + tolerance * 2), p);
+            case ShapeKind.Arrow:
+                var line = new LineGeometry(new Point(s.X1, s.Y1), new Point(s.X2, s.Y2));
+                return line.StrokeContains(new Pen(Brushes.Black, s.StrokeWidth + tolerance * 2), p)
+                       || ArrowGeometry(s).FillContains(p);
+            case ShapeKind.Step:
+                return (p - new Point(s.X1, s.Y1)).Length <= StepRadius(s) + tolerance;
+            default:
+                return Bounds(s).Contains(p);
+        }
+    }
+
+    // ---- 色と文字 ----
+
+    public static Color ParseColor(string? text, bool gray = false)
+    {
+        Color c;
+        try { c = (Color)ColorConverter.ConvertFromString(text ?? "#FFE53935"); }
+        catch (Exception ex) when (ex is FormatException or NotSupportedException or NullReferenceException) { c = Colors.Red; }
+        if (!gray) return c;
+        byte y = ImageProcessor.Luminance(c.R, c.G, c.B);
+        return Color.FromArgb(c.A, y, y, y);
+    }
+
+    private static SolidColorBrush MakeBrush(string color, bool gray)
+    {
+        var b = new SolidColorBrush(ParseColor(color, gray));
+        b.Freeze();
+        return b;
+    }
+
+    private static FormattedText MakeText(ShapeItem s, Brush brush) =>
+        MakeText(s.Text ?? "", s.FontFamily, s.FontSize, brush, FontWeights.SemiBold);
+
+    private static FormattedText MakeText(string text, string font, double size, Brush brush, FontWeight weight) =>
+        new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            new Typeface(new FontFamily(font), FontStyles.Normal, weight, FontStretches.Normal),
+            Math.Clamp(size, 1, 2000), brush, 1.0);
+}

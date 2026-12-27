@@ -1,0 +1,58 @@
+using System.Text.Json;
+using Screenshooter.Services;
+
+namespace Screenshooter.Models;
+
+public sealed class AppSettings
+{
+    public string RootFolder { get; set; } = DefaultRoot;
+    public string RegionHotkey { get; set; } = "PrintScreen";
+    public string WindowHotkey { get; set; } = "Ctrl+PrintScreen";
+    public bool CloseToTray { get; set; } = true;
+    public bool TrayTipShown { get; set; }
+    public bool HidePrintScreenNotice { get; set; }
+    public string? LastProject { get; set; }
+    public string? LastExportFolder { get; set; }
+    /// <summary>次に描く図形の色や線幅。</summary>
+    public ShapeItem Style { get; set; } = new();
+
+    public static string DefaultRoot =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Screenshooter");
+
+    /// <summary>設定ファイルの置き場所。環境変数で変更できる（動作確認用）。</summary>
+    public static string SettingsFolder =>
+        Environment.GetEnvironmentVariable("SCREENSHOOTER_SETTINGS_DIR") is { Length: > 0 } dir
+            ? dir
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Screenshooter");
+
+    private static string FilePath => Path.Combine(SettingsFolder, "settings.json");
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonDefaults.Options);
+                if (s != null)
+                {
+                    s.Style ??= new ShapeItem();
+                    if (string.IsNullOrWhiteSpace(s.RootFolder)) s.RootFolder = DefaultRoot;
+                    return s;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // 壊れた設定は控えを残し、初期値で起動する
+            try { File.Copy(FilePath, FilePath + ".broken", true); } catch (Exception) { }
+        }
+        return new AppSettings();
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(SettingsFolder);
+        AtomicFile.WriteText(FilePath, JsonSerializer.Serialize(this, JsonDefaults.Options));
+    }
+}

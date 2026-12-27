@@ -1,0 +1,910 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using Screenshooter.Capture;
+using Screenshooter.Editing;
+using Screenshooter.Models;
+using Screenshooter.Services;
+using CaptureMode = Screenshooter.Capture.CaptureMode;
+using Forms = System.Windows.Forms;
+
+namespace Screenshooter.Views;
+
+public partial class MainWindow : Window
+{
+    private readonly AppSettings _settings;
+    private readonly HotkeyService _hotkeys = new();
+    private readonly Forms.NotifyIcon _tray;
+    private readonly DispatcherTimer _autoSave = new() { Interval = TimeSpan.FromMilliseconds(700) };
+    private readonly Dictionary<Project, ObservableCollection<EditorSession>> _sessions = [];
+    private readonly ObservableCollection<Project> _projects = [];
+    private readonly ObservableCollection<CaptureEntry> _entries = [];
+
+    private ProjectStore _store = null!;
+    private EditorSession? _current;
+    private bool _loading;     // 画面側の値を設定中で、変更イベントを無視する
+    private bool _capturing;
+    private bool _exiting;
+
+    private Project? CurrentProject => ProjectList.SelectedItem as Project;
+
+    public MainWindow(AppSettings settings)
+    {
+        _settings = settings;
+        _loading = true;
+        InitializeComponent();
+        _loading = false;
+
+        ProjectList.ItemsSource = _projects;
+        EntryList.ItemsSource = _entries;
+        Editor.Canvas.ShapeStyle = settings.Style;
+        FontBox.ItemsSource = Fonts.SystemFontFamilies.Select(DisplayFontName).Distinct().Order().ToList();
+
+        StrokeButton.Picked += c => ApplyStyle(s => s.Stroke = c ?? s.Stroke);
+        FillButton.Picked += c => ApplyStyle(s => s.Fill = c);
+        Editor.ZoomChanged += UpdateStatusBar;
+        Editor.OutsideClicked += () => SelectTool(Tool.Select);
+
+        _tray = new Forms.NotifyIcon
+        {
+            Text = "Screenshooter",
+            Icon = new System.Drawing.Icon(Application.GetResourceStream(new Uri("pack://application:,,,/Screenshooter;component/Assets/app.ico")).Stream),
+            ContextMenuStrip = new Forms.ContextMenuStrip(),
+            Visible = true,
+        };
+        _tray.ContextMenuStrip.Items.Add("矩形キャプチャ", TrayIcon("\uE7A8"), (_, _) => StartCapture(CaptureMode.Region, false));
+        _tray.ContextMenuStrip.Items.Add("ウィンドウキャプチャ", TrayIcon("\uE737"), (_, _) => StartCapture(CaptureMode.Window, false));
+        _tray.ContextMenuStrip.Items.Add(new Forms.ToolStripSeparator());
+        _tray.ContextMenuStrip.Items.Add("編集画面を開く", TrayIcon("\uE70F"), (_, _) => ShowToFront());
+        _tray.ContextMenuStrip.Items.Add("終了", TrayIcon("\uE7E8"), (_, _) => ExitApp());
+        _tray.DoubleClick += (_, _) => ShowToFront();
+
+        _autoSave.Tick += (_, _) => { _autoSave.Stop(); SaveDirty(false); };
+
+        OpenStore(settings.RootFolder);
+        RegisterHotkeys();
+    }
+
+    // ==== 起動・終了 ====
+
+    private void OpenStore(string root)
+    {
+        try { _store = new ProjectStore(root); LoadProjects(); }
+        catch (Exception ex) when (IsFileError(ex) && root != AppSettings.DefaultRoot)
+        {
+            Error($"保存先「{root}」を開けません。今回は既定の保存先を使います。\n\n{ex.Message}");
+            _store = new ProjectStore(AppSettings.DefaultRoot);
+            LoadProjects();
+        }
+    }
+
+    private void LoadProjects()
+    {
+        _sessions.Clear();
+        _projects.Clear();
+        foreach (var p in _store.LoadProjects()) _projects.Add(p);
+        ProjectList.SelectedItem = _projects.FirstOrDefault(p => p.Name == _settings.LastProject) ?? _projects[0];
+    }
+
+    public void ShowToFront()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (_exiting) return;
+        e.Cancel = true;
+        if (!_settings.CloseToTray) { ExitApp(); return; }
+        SaveAll();
+        Hide();
+        if (!_settings.TrayTipShown)
+        {
+            _settings.TrayTipShown = true;
+            SaveSettings();
+            _tray.ShowBalloonTip(4000, "Screenshooter", "トレイに常駐しています。終了するには、トレイアイコンの右クリックメニューから「終了」を選んでください。", Forms.ToolTipIcon.Info);
+        }
+    }
+
+    private void ExitApp()
+    {
+        if (!SaveAll() && MessageBox.Show(this, "保存できていない編集があります。破棄して終了しますか？", "Screenshooter",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        _exiting = true;
+        Application.Current.Shutdown();
+    }
+
+    public void DisposeServices()
+    {
+        _tray.Visible = false;
+        _tray.Dispose();
+        _hotkeys.Dispose();
+    }
+
+    // ==== 保存 ====
+
+    /// <summary>編集内容・タブ・設定をすべて保存する。編集内容を保存できなければ false。</summary>
+    public bool SaveAll()
+    {
+        Editor.CommitText();
+        bool ok = SaveDirty(true);
+        SaveTabs();
+        SaveSettings();
+        return ok;
+    }
+
+    private bool SaveDirty(bool showDialog)
+    {
+        bool ok = true;
+        foreach (var s in _sessions.Values.SelectMany(x => x).Where(s => s.Dirty && !s.InGesture).ToList())
+        {
+            try { s.Save(); }
+            catch (Exception ex) when (IsFileError(ex))
+            {
+                ok = false;
+                Status.Text = $"「{s.Entry.Title}」を保存できません: {ex.Message}";
+                if (showDialog) Error(Status.Text);
+            }
+        }
+        if (!ok) _autoSave.Start(); // 一時的なロックなどに備えて再試行する
+        return ok;
+    }
+
+    private void SaveTabs()
+    {
+        foreach (var (project, tabs) in _sessions)
+        {
+            project.Data.OpenTabs = [.. tabs.Select(t => t.Entry.Id)];
+            if (project == CurrentProject) project.Data.ActiveTab = (Tabs.SelectedItem as EditorSession)?.Entry.Id;
+            try { _store.SaveProject(project); }
+            catch (Exception ex) when (IsFileError(ex)) { Status.Text = "タブの状態を保存できません: " + ex.Message; }
+        }
+    }
+
+    private void SaveSettings()
+    {
+        try { _settings.Save(); }
+        catch (Exception ex) when (IsFileError(ex)) { Status.Text = "設定を保存できません: " + ex.Message; }
+    }
+
+    // ==== プロジェクト ====
+
+    private void ProjectList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (CurrentProject is not { } project) return;
+        Editor.CommitText();
+        SaveDirty(false);
+        if (e.RemovedItems.Count > 0 && e.RemovedItems[0] is Project old && _sessions.ContainsKey(old))
+            old.Data.ActiveTab = _current?.Entry.Id;
+
+        _settings.LastProject = project.Name;
+        ReloadEntries(project);
+
+        if (!_sessions.TryGetValue(project, out var tabs))
+        {
+            _sessions[project] = tabs = [];
+            foreach (var id in project.Data.OpenTabs)
+                if (_entries.FirstOrDefault(x => x.Id == id) is { } entry && TryOpenSession(entry, false) is { } s) tabs.Add(s);
+        }
+        Tabs.ItemsSource = tabs;
+        Tabs.SelectedItem = tabs.FirstOrDefault(t => t.Entry.Id == project.Data.ActiveTab) ?? tabs.LastOrDefault();
+        if (Tabs.SelectedItem == null) SetCurrent(null);
+        SaveTabs();
+    }
+
+    private void ReloadEntries(Project project)
+    {
+        _entries.Clear();
+        try
+        {
+            // 開いているタブがあれば同じ Entry を使い、名前やサムネイルの更新を一覧にも反映する
+            var open = _sessions.TryGetValue(project, out var tabs) ? tabs.ToDictionary(t => t.Entry.Id, t => t.Entry) : [];
+            foreach (var x in _store.LoadEntries(project)) _entries.Add(open.GetValueOrDefault(x.Id, x));
+        }
+        catch (Exception ex) when (IsFileError(ex)) { Status.Text = "画像の一覧を読み込めません: " + ex.Message; }
+        UpdateEntryHeader();
+    }
+
+    private void UpdateEntryHeader() => EntryHeader.Text = $"画像（{_entries.Count}）";
+
+    private void NewProject_Click(object sender, RoutedEventArgs e)
+    {
+        var d = new PromptDialog(this, "新しいプロジェクト", "プロジェクト名（フォルダ名になります）", "", n => _store.ValidateProjectName(n));
+        if (d.ShowDialog() != true) return;
+        Try("プロジェクトを作成できません", () =>
+        {
+            var p = _store.CreateProject(d.Value);
+            _projects.Add(p);
+            ProjectList.SelectedItem = p;
+        });
+    }
+
+    private void RenameProject_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentProject is not { } p) return;
+        var d = new PromptDialog(this, "プロジェクト名の変更", "新しい名前（フォルダ名も変わります）", p.Name, n => _store.ValidateProjectName(n, p));
+        if (d.ShowDialog() != true || !SaveAll()) return;
+        Try("名前を変更できません", () =>
+        {
+            _store.RenameProject(p, d.Value);
+            _settings.LastProject = p.Name;
+            SaveSettings();
+            UpdateTitle();
+        });
+    }
+
+    private void DeleteProject_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentProject is not { } p) return;
+        if (!Confirm($"プロジェクト「{p.Name}」と画像 {_entries.Count} 件をごみ箱へ移動しますか？")) return;
+        Try("削除できません", () =>
+        {
+            SaveAll();
+            _store.DeleteProject(p);
+            _sessions.Remove(p);
+            SetCurrent(null);
+            int index = _projects.IndexOf(p);
+            _projects.Remove(p);
+            if (_projects.Count == 0) _projects.Add(_store.CreateProject(ProjectStore.DefaultProjectName));
+            ProjectList.SelectedIndex = Math.Min(index, _projects.Count - 1);
+        });
+    }
+
+    private void OpenProjectFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentProject is { } p) OpenFolder(p.Folder);
+    }
+
+    // ==== 画像一覧 ====
+
+    private void EntryList_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (ItemUnder<CaptureEntry>(e.OriginalSource) is { } entry) OpenEntry(entry);
+    }
+
+    private void EntryList_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (EntryList.SelectedItem is not CaptureEntry entry) return;
+        if (e.Key == Key.Enter) OpenEntry(entry);
+        else if (e.Key == Key.Delete) DeleteEntry(entry);
+        else return;
+        e.Handled = true;
+    }
+
+    private void EntryMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        var menu = (ContextMenu)sender;
+        if (EntryList.SelectedItem is not CaptureEntry entry) { menu.IsOpen = false; return; }
+        MoveMenu.Items.Clear();
+        foreach (var p in _projects.Where(p => p != entry.Project))
+        {
+            var item = new MenuItem { Header = new TextBlock { Text = p.Name } };
+            item.Click += (_, _) => MoveEntry(entry, p);
+            MoveMenu.Items.Add(item);
+        }
+        MoveMenu.IsEnabled = MoveMenu.Items.Count > 0;
+    }
+
+    private void OpenEntry_Click(object sender, RoutedEventArgs e)
+    {
+        if (EntryList.SelectedItem is CaptureEntry entry) OpenEntry(entry);
+    }
+
+    private void OpenEntryFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (EntryList.SelectedItem is CaptureEntry entry) OpenFolder(entry.Folder);
+    }
+
+    private void DeleteEntry_Click(object sender, RoutedEventArgs e)
+    {
+        if (EntryList.SelectedItem is CaptureEntry entry) DeleteEntry(entry);
+    }
+
+    private void RenameEntry_Click(object sender, RoutedEventArgs e)
+    {
+        if (EntryList.SelectedItem is not CaptureEntry entry) return;
+        var d = new PromptDialog(this, "画像名の変更", "新しい名前", entry.Title, n => n.Length is > 0 and <= 200 ? null : "名前は1～200文字で入力してください。");
+        if (d.ShowDialog() != true) return;
+        Try("名前を変更できません", () =>
+        {
+            if (FindSession(entry) is { } s)
+            {
+                s.Rename(d.Value);
+                s.Save();
+            }
+            else
+            {
+                var doc = _store.LoadDocument(entry);
+                doc.Title = d.Value;
+                _store.SaveDocument(entry, doc);
+                entry.Title = d.Value;
+            }
+            UpdateTitle();
+        });
+    }
+
+    private void DuplicateImage_Click(object sender, RoutedEventArgs e)
+    {
+        if (_current != null) DuplicateImage(_current.Entry);
+    }
+
+    private void DuplicateEntry_Click(object sender, RoutedEventArgs e)
+    {
+        if (EntryList.SelectedItem is CaptureEntry entry) DuplicateImage(entry);
+    }
+
+    /// <summary>元画像と図形をまとめて複製し、新しいタブで開く。</summary>
+    private void DuplicateImage(CaptureEntry entry)
+    {
+        Try("画像を複製できません", () =>
+        {
+            Editor.CommitText();
+            if (FindSession(entry) is { Dirty: true } s) s.Save(); // 直前の編集まで複製に含める
+            var copy = _store.DuplicateCapture(entry);
+            _entries.Insert(0, copy);
+            UpdateEntryHeader();
+            OpenEntry(copy);
+            FindSession(copy)?.Save(); // サムネイルを作る
+            Status.Text = $"「{entry.Title}」を複製しました。";
+        });
+    }
+
+    private void DeleteEntry(CaptureEntry entry)
+    {
+        if (!Confirm($"「{entry.Title}」をごみ箱へ移動しますか？")) return;
+        Try("削除できません", () =>
+        {
+            Editor.CommitText();
+            _store.DeleteEntry(entry);
+            RemoveTab(FindSession(entry), false);
+            _entries.Remove(entry);
+            UpdateEntryHeader();
+            SaveTabs();
+        });
+    }
+
+    private void MoveEntry(CaptureEntry entry, Project target)
+    {
+        Try("移動できません", () =>
+        {
+            if (FindSession(entry) is { } s && !RemoveTab(s, true)) return;
+            _store.MoveEntry(entry, target);
+            _entries.Remove(entry);
+            UpdateEntryHeader();
+            SaveTabs();
+            Status.Text = $"「{entry.Title}」を「{target.Name}」へ移動しました。";
+        });
+    }
+
+    private void OpenEntry(CaptureEntry entry)
+    {
+        var tabs = _sessions[entry.Project];
+        var s = FindSession(entry);
+        if (s == null)
+        {
+            s = TryOpenSession(entry, true);
+            if (s == null) return;
+            tabs.Add(s);
+        }
+        Tabs.SelectedItem = s;
+        Tabs.ScrollIntoView(s);
+        SaveTabs();
+    }
+
+    private EditorSession? FindSession(CaptureEntry entry) =>
+        _sessions.TryGetValue(entry.Project, out var tabs) ? tabs.FirstOrDefault(t => t.Entry.Id == entry.Id) : null;
+
+    private EditorSession? TryOpenSession(CaptureEntry entry, bool showError)
+    {
+        try
+        {
+            var s = new EditorSession(_store, entry);
+            s.Changed += () =>
+            {
+                if (s == _current) UpdateEditorState();
+                if (s.Dirty) { _autoSave.Stop(); _autoSave.Start(); }
+            };
+            s.SelectionChanged += () => { if (s == _current) UpdateProperties(); };
+            return s;
+        }
+        catch (Exception ex) when (IsFileError(ex))
+        {
+            if (showError) Error($"「{entry.Title}」を開けません。\n\n{ex.Message}");
+            return null;
+        }
+    }
+
+    // ==== タブ ====
+
+    private void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (e.OriginalSource == Tabs && Tabs.SelectedItem is EditorSession s) SetCurrent(s);
+        else if (Tabs.SelectedItem == null) SetCurrent(null);
+    }
+
+    private void SetCurrent(EditorSession? s)
+    {
+        if (s != null)
+        {
+            try { _ = s.BaseImage; }
+            catch (Exception ex) when (IsFileError(ex))
+            {
+                Error($"「{s.Entry.Title}」の画像を読み込めません。\n\n{ex.Message}");
+                // 選択変更の処理中なので、一覧の変更は後で行う
+                Dispatcher.BeginInvoke(() => RemoveTab(s, false));
+                s = null;
+            }
+        }
+        _current = s;
+        Editor.Session = s;
+        EntryList.SelectedItem = s == null ? null : _entries.FirstOrDefault(x => x.Id == s.Entry.Id);
+        UpdateTitle();
+        UpdateEditorState();
+        UpdateProperties();
+    }
+
+    private void CloseTab_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is EditorSession s && RemoveTab(s, true)) SaveTabs();
+    }
+
+    private void Tabs_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Middle || ItemUnder<EditorSession>(e.OriginalSource) is not { } s) return;
+        e.Handled = true;
+        if (RemoveTab(s, true)) SaveTabs();
+    }
+
+    /// <summary>タブを取り除く。保存に失敗したときは残して false を返す。</summary>
+    private bool RemoveTab(EditorSession? s, bool save)
+    {
+        if (s == null || !_sessions.TryGetValue(s.Entry.Project, out var tabs)) return true;
+        if (save)
+        {
+            if (s == _current) Editor.CommitText();
+            if (s.Dirty)
+            {
+                try { s.Save(); }
+                catch (Exception ex) when (IsFileError(ex))
+                {
+                    Error($"「{s.Entry.Title}」を保存できないため、タブを閉じませんでした。\n\n{ex.Message}");
+                    return false;
+                }
+            }
+        }
+        int index = tabs.IndexOf(s);
+        if (index < 0) return true;
+        bool wasCurrent = Tabs.SelectedItem == s;
+        tabs.RemoveAt(index);
+        if (wasCurrent && Tabs.ItemsSource == tabs && tabs.Count > 0) Tabs.SelectedItem = tabs[Math.Min(index, tabs.Count - 1)];
+        if (tabs.Count == 0 && Tabs.ItemsSource == tabs) SetCurrent(null);
+        return true;
+    }
+
+    private void Tabs_Wheel(object sender, MouseWheelEventArgs e)
+    {
+        if (FindChild<ScrollViewer>(Tabs) is not { } sv) return;
+        sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta);
+        e.Handled = true;
+    }
+
+    // ==== キャプチャ ====
+
+    private void CaptureRegion_Click(object sender, RoutedEventArgs e) => StartCapture(CaptureMode.Region, true);
+    private void CaptureWindow_Click(object sender, RoutedEventArgs e) => StartCapture(CaptureMode.Window, true);
+
+    /// <param name="hideSelf">編集画面が写り込まないよう、撮影の間だけ隠すか。</param>
+    private async void StartCapture(CaptureMode mode, bool hideSelf)
+    {
+        // 確認画面などを表示中は始めない（IsEnabled はモーダル表示中も true のため、所有ウィンドウで見る）
+        if (_capturing || OwnedWindows.Count > 0) return;
+        _capturing = true;
+        bool hidden = false;
+        try
+        {
+            Editor.CommitText();
+            Editor.Canvas.AbortGesture();
+            if (hideSelf && IsVisible)
+            {
+                hidden = true;
+                Hide();
+                await Task.Delay(250); // 画面から消えるのを待つ
+            }
+            var result = await CaptureOverlay.RunAsync(mode);
+            if (result == null) return;
+
+            if (CurrentProject is not { } project) return;
+            try
+            {
+                var entry = _store.CreateCapture(project, result.Image, result.Title);
+                _entries.Insert(0, entry);
+                UpdateEntryHeader();
+                OpenEntry(entry);
+                FindSession(entry)?.Save(); // サムネイルを作る
+                hidden = false;
+                ShowToFront();
+                Status.Text = $"「{project.Name}」に追加しました。";
+            }
+            catch (Exception ex) when (IsFileError(ex))
+            {
+                await TryCopy(result.Image);
+                ShowToFront();
+                Error($"キャプチャを保存できませんでした。画像はクリップボードにコピーしてあります。\n\n{ex.Message}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Error("キャプチャできませんでした。\n\n" + ex.Message);
+        }
+        finally
+        {
+            if (hidden) Show();
+            _capturing = false;
+        }
+    }
+
+    private void RegisterHotkeys()
+    {
+        _hotkeys.Clear();
+        var failed = new List<string>();
+        void Add(int id, string text, CaptureMode mode)
+        {
+            if (!Hotkey.TryParse(text, out var h) || !_hotkeys.Register(id, h, () => StartCapture(mode, false))) failed.Add(text);
+        }
+        Add(1, _settings.RegionHotkey, CaptureMode.Region);
+        Add(2, _settings.WindowHotkey, CaptureMode.Window);
+
+        RegionButton.ToolTip = $"範囲を選んでキャプチャ ({_settings.RegionHotkey})";
+        WindowButton.ToolTip = $"ウィンドウを選んでキャプチャ ({_settings.WindowHotkey})";
+        EmptyHint.Text = $"{_settings.RegionHotkey} で矩形、{_settings.WindowHotkey} でウィンドウをキャプチャします。\n左の一覧から、以前の画像も開けます。";
+
+        bool usesPrintScreen = _settings.RegionHotkey.Contains("PrintScreen") || _settings.WindowHotkey.Contains("PrintScreen");
+        if (failed.Count > 0)
+            NoticeText.Text = $"ホットキー {string.Join("、", failed)} は、ほかのアプリが使用中のため登録できませんでした。右上の設定から別のキーに変更できます。";
+        else if (usesPrintScreen && !_settings.HidePrintScreenNotice && !HotkeyService.IsSnippingToolKeyDisabled())
+            NoticeText.Text = "PrintScreen を押すと Windows の Snipping Tool が開く場合は、Windows の設定で「PrintScreen キーを使用して画面キャプチャを開く」をオフにしてください。";
+        else NoticeText.Text = "";
+        Notice.Visibility = NoticeText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void NoticeOpen_Click(object sender, RoutedEventArgs e) =>
+        Try("設定を開けません", () => Process.Start(new ProcessStartInfo("ms-settings:easeofaccess-keyboard") { UseShellExecute = true }));
+
+    private void NoticeClose_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.HidePrintScreenNotice = true;
+        SaveSettings();
+        Notice.Visibility = Visibility.Collapsed;
+    }
+
+    private void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        _hotkeys.Clear(); // 入力欄でホットキー自体を押せるようにする
+        try
+        {
+            var d = new SettingsDialog(this, _settings);
+            if (d.ShowDialog() != true) return;
+            _settings.RegionHotkey = d.RegionHotkey;
+            _settings.WindowHotkey = d.WindowHotkey;
+            _settings.CloseToTray = d.CloseToTray;
+            if (!string.Equals(Path.GetFullPath(d.RootFolder), _store.Root, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!SaveAll()) return;
+                SetCurrent(null);
+                _settings.RootFolder = d.RootFolder;
+                OpenStore(d.RootFolder);
+            }
+            SaveSettings();
+        }
+        finally { RegisterHotkeys(); }
+    }
+
+    // ==== 出力 ====
+
+    private async void Copy_Click(object sender, RoutedEventArgs e)
+    {
+        Editor.CommitText();
+        if (_current is { } s && await TryCopy(s.Render())) Status.Text = "クリップボードにコピーしました。";
+    }
+
+    private async Task<bool> TryCopy(System.Windows.Media.Imaging.BitmapSource image)
+    {
+        try { await ExportService.CopyAsync(image); return true; }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            Status.Text = "コピーできませんでした。ほかのアプリがクリップボードを使用中です。";
+            return false;
+        }
+    }
+
+    private void Export_Click(object sender, RoutedEventArgs e)
+    {
+        Editor.CommitText();
+        if (_current is not { } s) return;
+        var d = new SaveFileDialog
+        {
+            Title = "画像として保存",
+            Filter = "PNG 画像 (*.png)|*.png|JPEG 画像 (*.jpg)|*.jpg",
+            FileName = ExportService.SafeFileName(s.Entry.Title),
+            AddExtension = true,
+        };
+        if (Directory.Exists(_settings.LastExportFolder)) d.InitialDirectory = _settings.LastExportFolder;
+        if (d.ShowDialog(this) != true) return;
+        if (string.Equals(Path.GetFullPath(d.FileName), Path.GetFullPath(s.Entry.OriginalPath), StringComparison.OrdinalIgnoreCase))
+        {
+            Error("元画像には上書きできません。別の場所か名前を選んでください。");
+            return;
+        }
+        Try("保存できません", () =>
+        {
+            ExportService.SaveImage(s.Render(), d.FileName);
+            _settings.LastExportFolder = Path.GetDirectoryName(d.FileName);
+            SaveSettings();
+            Status.Text = "保存しました: " + d.FileName;
+        });
+    }
+
+    // ==== 編集操作 ====
+
+    private void Undo_Click(object sender, RoutedEventArgs e) { Editor.CommitText(); _current?.Undo(); }
+    private void Redo_Click(object sender, RoutedEventArgs e) { Editor.CommitText(); _current?.Redo(); }
+    private void ToFront_Click(object sender, RoutedEventArgs e) => _current?.Reorder(true);
+    private void ToBack_Click(object sender, RoutedEventArgs e) => _current?.Reorder(false);
+    private void Duplicate_Click(object sender, RoutedEventArgs e) => _current?.DuplicateSelected();
+    private void DeleteShape_Click(object sender, RoutedEventArgs e) => _current?.DeleteSelected();
+    private void Uncrop_Click(object sender, RoutedEventArgs e) => _current?.Edit(() => _current.Doc.SetCrop(null));
+
+    private void Resize_Click(object sender, RoutedEventArgs e)
+    {
+        Editor.CommitText();
+        if (_current is not { } s) return;
+        var d = new ResizeDialog(this, s.Doc);
+        if (d.ShowDialog() == true) s.Edit(() => s.Doc.SetOutputSize(d.ResultWidth, d.ResultHeight));
+    }
+
+    private void Gray_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || _current is not { } s || GrayBox.SelectedIndex < 0) return;
+        s.Edit(() => s.Doc.Gray = (GrayMode)GrayBox.SelectedIndex);
+    }
+
+    private void Tool_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading || Editor == null) return;
+        Editor.CommitText();
+        Editor.Canvas.Tool = Enum.Parse<Tool>(((FrameworkElement)sender).Name["Tool".Length..]);
+        UpdateProperties();
+    }
+
+    private void SelectTool(Tool t) => ((RadioButton)FindName("Tool" + t)).IsChecked = true;
+
+    /// <summary>次に描く図形の初期値と、選択中の図形の両方に設定を反映する。</summary>
+    private void ApplyStyle(Action<ShapeItem> change, string? mergeKey = null)
+    {
+        if (_loading) return;
+        change(_settings.Style);
+        if (_current is { Selected: { } } s) s.Edit(() => change(s.Selected!), mergeKey);
+        UpdateProperties();
+    }
+
+    private void Redaction_Changed(object sender, SelectionChangedEventArgs e) => ApplyStyle(s => s.Redaction = (RedactionMode)Math.Max(0, RedactionBox.SelectedIndex));
+    private void Strength_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) => ApplyStyle(s => s.Strength = (int)Math.Round(e.NewValue), "strength");
+    private void Width_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) => ApplyStyle(s => s.StrokeWidth = Math.Round(e.NewValue), "width");
+    private void FontSize_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) => ApplyStyle(s => s.FontSize = Math.Round(e.NewValue), "fontsize");
+    private void Font_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (FontBox.SelectedItem is string name) ApplyStyle(s => s.FontFamily = name);
+    }
+
+    // ==== 表示の更新 ====
+
+    private void UpdateTitle() =>
+        Title = (_current != null ? _current.Entry.Title + " - " : "") + (CurrentProject?.Name ?? "") + " - Screenshooter";
+
+    private void UpdateEditorState()
+    {
+        bool open = _current != null;
+        EditorArea.Visibility = open ? Visibility.Visible : Visibility.Hidden;
+        EmptyView.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
+        DocActions.IsEnabled = open;
+        UndoButton.IsEnabled = _current?.CanUndo == true;
+        RedoButton.IsEnabled = _current?.CanRedo == true;
+        UncropButton.IsEnabled = _current?.Doc.Crop != null;
+        _loading = true;
+        GrayBox.SelectedIndex = (int)(_current?.Doc.Gray ?? GrayMode.None);
+        _loading = false;
+        UpdateStatusBar();
+    }
+
+    private void UpdateStatusBar()
+    {
+        SizeText.Text = _current == null ? "" : $"{_current.Doc.FinalWidth} × {_current.Doc.FinalHeight} px";
+        ZoomButton.Content = _current == null ? "" : $"{Editor.Canvas.Zoom * 100:0}%";
+    }
+
+    /// <summary>選択中の図形、なければ選択中のツールに合う設定だけを表示する。</summary>
+    private void UpdateProperties()
+    {
+        var selected = _current?.Selected;
+        ShapeKind? kind = selected?.Kind ?? Editor.Canvas.Tool switch
+        {
+            Tool.Rectangle => ShapeKind.Rectangle,
+            Tool.Ellipse => ShapeKind.Ellipse,
+            Tool.Arrow => ShapeKind.Arrow,
+            Tool.Text => ShapeKind.Text,
+            Tool.Step => ShapeKind.Step,
+            Tool.Redaction => ShapeKind.Redaction,
+            _ => null,
+        };
+        var v = selected ?? _settings.Style;
+
+        static void Show(UIElement e, bool visible) => e.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        bool redaction = kind == ShapeKind.Redaction;
+        Show(PropRedaction, redaction);
+        Show(PropStrength, redaction && v.Redaction != RedactionMode.Fill);
+        Show(PropStroke, kind != null && (!redaction || v.Redaction == RedactionMode.Fill));
+        Show(PropFill, kind is ShapeKind.Rectangle or ShapeKind.Ellipse or ShapeKind.Text);
+        Show(PropWidth, kind is ShapeKind.Rectangle or ShapeKind.Ellipse or ShapeKind.Arrow);
+        Show(PropFont, kind == ShapeKind.Text);
+        Show(PropFontSize, kind is ShapeKind.Text or ShapeKind.Step);
+        Show(PropActions, selected != null);
+        Show(PropHint, kind == null);
+        PropHint.Text = Editor.Canvas.Tool == Tool.Crop ? "残したい範囲をドラッグしてください。" : "図形をクリックすると、色や太さを変更できます。";
+        FillLabel.Text = kind == ShapeKind.Text ? "背景" : "塗り";
+
+        _loading = true;
+        RedactionBox.SelectedIndex = (int)v.Redaction;
+        StrengthSlider.Value = v.Strength;
+        StrengthText.Text = v.Strength.ToString();
+        StrokeButton.SelectedColor = v.Stroke;
+        FillButton.SelectedColor = v.Fill;
+        WidthSlider.Value = v.StrokeWidth;
+        WidthText.Text = $"{v.StrokeWidth:0}";
+        FontBox.SelectedItem = v.FontFamily;
+        FontSizeSlider.Value = v.FontSize;
+        FontSizeText.Text = $"{v.FontSize:0}";
+        _loading = false;
+    }
+
+    private void ZoomIn_Click(object sender, RoutedEventArgs e) => Editor.SetZoom(Editor.Canvas.Zoom * 1.25);
+    private void ZoomOut_Click(object sender, RoutedEventArgs e) => Editor.SetZoom(Editor.Canvas.Zoom / 1.25);
+    private void ZoomActual_Click(object sender, RoutedEventArgs e) => Editor.SetZoom(1);
+    private void ZoomFit_Click(object sender, RoutedEventArgs e) => Editor.SetZoom(null);
+
+    // ==== キー操作 ====
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (e.Handled || _current is not { } s || Keyboard.FocusedElement is TextBox) return;
+        bool inList = Keyboard.FocusedElement is ListBoxItem or ComboBoxItem or MenuItem or ListBox;
+        e.Handled = Keyboard.Modifiers switch
+        {
+            ModifierKeys.Control => ControlKey(e.Key, s),
+            ModifierKeys.Control | ModifierKeys.Shift when e.Key == Key.Z => Do(() => s.Redo()),
+            ModifierKeys.Control | ModifierKeys.Shift when e.Key == Key.D => Do(() => DuplicateImage(s.Entry)),
+            ModifierKeys.None when !inList => PlainKey(e.Key, s, 1),
+            ModifierKeys.Shift when !inList && e.Key is Key.Left or Key.Right or Key.Up or Key.Down => PlainKey(e.Key, s, 10),
+            _ => false,
+        };
+    }
+
+    private static bool Do(Action a) { a(); return true; }
+
+    private bool ControlKey(Key key, EditorSession s)
+    {
+        switch (key)
+        {
+            case Key.Z: s.Undo(); return true;
+            case Key.Y: s.Redo(); return true;
+            case Key.C: Copy_Click(this, new RoutedEventArgs()); return true;
+            case Key.S: Export_Click(this, new RoutedEventArgs()); return true;
+            case Key.D: s.DuplicateSelected(); return true;
+            case Key.W: if (RemoveTab(s, true)) SaveTabs(); return true;
+            case Key.D0 or Key.NumPad0: Editor.SetZoom(null); return true;
+            case Key.D1 or Key.NumPad1: Editor.SetZoom(1); return true;
+            default: return false;
+        }
+    }
+
+    private bool PlainKey(Key key, EditorSession s, double step)
+    {
+        switch (key)
+        {
+            case Key.V: SelectTool(Tool.Select); return true;
+            case Key.R: SelectTool(Tool.Rectangle); return true;
+            case Key.E: SelectTool(Tool.Ellipse); return true;
+            case Key.A: SelectTool(Tool.Arrow); return true;
+            case Key.T: SelectTool(Tool.Text); return true;
+            case Key.N: SelectTool(Tool.Step); return true;
+            case Key.M: SelectTool(Tool.Redaction); return true;
+            case Key.C: SelectTool(Tool.Crop); return true;
+            case Key.Delete or Key.Back: s.DeleteSelected(); return true;
+            case Key.Escape:
+                if (!Editor.Canvas.AbortGesture())
+                {
+                    if (s.Selected != null) s.Selected = null;
+                    else SelectTool(Tool.Select);
+                }
+                return true;
+            case Key.Left: return Nudge(s, -step, 0);
+            case Key.Right: return Nudge(s, step, 0);
+            case Key.Up: return Nudge(s, 0, -step);
+            case Key.Down: return Nudge(s, 0, step);
+            default: return false;
+        }
+    }
+
+    private static bool Nudge(EditorSession s, double dx, double dy)
+    {
+        if (s.Selected is not { } shape) return false;
+        s.Edit(() => shape.Offset(dx, dy), "nudge");
+        return true;
+    }
+
+    // ==== 補助 ====
+
+    private static bool IsFileError(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or ArgumentException
+            or NotSupportedException or OperationCanceledException or FileFormatException
+            or System.Runtime.InteropServices.COMException;
+
+    private void Try(string message, Action action)
+    {
+        try { action(); }
+        catch (Exception ex) when (IsFileError(ex) || ex is Win32Exception) { Error($"{message}。\n\n{ex.Message}"); }
+    }
+
+    private void Error(string text)
+    {
+        if (IsVisible) MessageBox.Show(this, text, "Screenshooter", MessageBoxButton.OK, MessageBoxImage.Warning);
+        else MessageBox.Show(text, "Screenshooter", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private bool Confirm(string text) =>
+        MessageBox.Show(this, text, "Screenshooter", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK;
+
+    private void OpenFolder(string path) =>
+        Try("フォルダを開けません", () => Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { path } }));
+
+    /// <summary>トレイメニュー用に、アイコンフォントの1文字を画像にする。</summary>
+    private static System.Drawing.Bitmap TrayIcon(string glyph)
+    {
+        var bmp = new System.Drawing.Bitmap(32, 32);
+        using var g = System.Drawing.Graphics.FromImage(bmp);
+        using var font = new System.Drawing.Font("Segoe Fluent Icons", 24, System.Drawing.GraphicsUnit.Pixel);
+        using var format = new System.Drawing.StringFormat { Alignment = System.Drawing.StringAlignment.Center, LineAlignment = System.Drawing.StringAlignment.Center };
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        g.DrawString(glyph, font, System.Drawing.Brushes.Black, new System.Drawing.RectangleF(0, 0, 32, 32), format);
+        return bmp;
+    }
+
+    private static string DisplayFontName(FontFamily f) => f.Source;
+
+    private static T? ItemUnder<T>(object source) where T : class
+    {
+        for (var d = source as DependencyObject; d != null; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is ListBoxItem item) return item.DataContext as T;
+        return null;
+    }
+
+    private static T? FindChild<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var c = VisualTreeHelper.GetChild(root, i);
+            if (c is T t || (t = FindChild<T>(c)!) != null) return t;
+        }
+        return null;
+    }
+}

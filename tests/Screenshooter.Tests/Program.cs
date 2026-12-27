@@ -1,0 +1,370 @@
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Input;
+using Screenshooter.Capture;
+using Screenshooter.Editing;
+using Screenshooter.Models;
+using Screenshooter.Services;
+
+namespace Screenshooter.Tests;
+
+internal static class Program
+{
+    private static int _failed;
+    internal static string _temp = "";
+
+    [STAThread]
+    private static int Main()
+    {
+        Console.OutputEncoding = System.Text.Encoding.UTF8;
+        _temp = Path.Combine(Path.GetTempPath(), "screenshooter-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_temp);
+        try
+        {
+            Test("無編集の出力は元画像と画素が一致する", UneditedIsIdentical);
+            Test("プロジェクト配下に画像フォルダができる", FolderLayout);
+            Test("プロジェクト名の検証", ProjectNames);
+            Test("プロジェクト名の変更と画像の移動", RenameAndMove);
+            Test("図形を保存して読み戻せる", RoundTrip);
+            Test("壊れたJSONや新しい版は開かない", RejectsBadDocuments);
+            Test("矩形・矢印・テキスト・連番が描かれる", ShapesAreDrawn);
+            Test("白黒化の3モード", GrayModes);
+            Test("モザイク・ぼかし・塗りつぶしで元の画素が残らない", Redactions);
+            Test("縮小してもモザイクの下が透けない", RedactionSurvivesResize);
+            Test("トリミングと解除", Crop);
+            Test("サイズ変更で図形も拡大縮小する", ResizeScalesShapes);
+            Test("連番は削除で振り直し、重ね順では変わらない", StepNumbers);
+            Test("Undo / Redo", UndoRedo);
+            Test("PNG / JPEG の保存", Export);
+            Test("ホットキーの解析", Hotkeys);
+            Test("画像と図形の複製", DuplicateImage);
+            Test("編集画面の操作と表示", UiTest.Run);
+        }
+        finally { Directory.Delete(_temp, true); }
+        Console.WriteLine(_failed == 0 ? "\nすべて成功" : $"\n{_failed} 件失敗");
+        return _failed == 0 ? 0 : 1;
+    }
+
+    private static void Test(string name, Action body)
+    {
+        try { body(); Console.WriteLine("OK   " + name); }
+        catch (Exception ex) { _failed++; Console.WriteLine($"FAIL {name}\n     {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}"); }
+    }
+
+    internal static void Check(bool ok, string what) { if (!ok) throw new Exception(what); }
+
+    private static void Throws<T>(Action a) where T : Exception
+    {
+        try { a(); } catch (T) { return; }
+        throw new Exception(typeof(T).Name + " が発生しない");
+    }
+
+    // ---- 準備 ----
+
+    /// <summary>隣り合う画素が大きく違う、色付きの画像。</summary>
+    internal static BitmapSource Noise(int w = 200, int h = 120)
+    {
+        var px = new byte[w * h * 4];
+        new Random(1).NextBytes(px);
+        var b = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, w * 4);
+        b.Freeze();
+        return b;
+    }
+
+    private static BitmapSource Solid(Color c, int w = 200, int h = 120)
+    {
+        var px = new byte[w * h * 4];
+        for (int i = 0; i < px.Length; i += 4) { px[i] = c.B; px[i + 1] = c.G; px[i + 2] = c.R; }
+        var b = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, w * 4);
+        b.Freeze();
+        return b;
+    }
+
+    private static CaptureDocument Doc(BitmapSource b, params ShapeItem[] shapes) =>
+        new() { ImageWidth = b.PixelWidth, ImageHeight = b.PixelHeight, Shapes = [.. shapes] };
+
+    private static BitmapSource Render(BitmapSource src, CaptureDocument d) => DocumentRenderer.Render(d, ImageProcessor.BuildBase(src, d));
+
+    private static byte[] Px(BitmapSource b)
+    {
+        var px = new byte[b.PixelWidth * b.PixelHeight * 4];
+        ImageProcessor.ToBgr32(b).CopyPixels(px, b.PixelWidth * 4, 0);
+        return px;
+    }
+
+    private static Color At(BitmapSource b, int x, int y)
+    {
+        var px = Px(b);
+        int i = (y * b.PixelWidth + x) * 4;
+        return Color.FromRgb(px[i + 2], px[i + 1], px[i]);
+    }
+
+    private static bool SameRgb(byte[] a, byte[] b)
+    {
+        for (int i = 0; i < a.Length; i++) if (i % 4 != 3 && a[i] != b[i]) return false;
+        return a.Length == b.Length;
+    }
+
+    private static bool Near(Color a, Color b, int tol = 3) =>
+        Math.Abs(a.R - b.R) <= tol && Math.Abs(a.G - b.G) <= tol && Math.Abs(a.B - b.B) <= tol;
+
+    private static ShapeItem Shape(ShapeKind k, double x1, double y1, double x2, double y2) => new() { Kind = k, X1 = x1, Y1 = y1, X2 = x2, Y2 = y2 };
+
+    private static ProjectStore NewStore() => new(Path.Combine(_temp, Guid.NewGuid().ToString("N")));
+
+    private static readonly Color Red = Color.FromRgb(0xE5, 0x39, 0x35);
+
+    // ---- テスト ----
+
+    private static void UneditedIsIdentical()
+    {
+        var src = Noise();
+        Check(SameRgb(Px(src), Px(Render(src, Doc(src)))), "画素が変化した");
+    }
+
+    private static void FolderLayout()
+    {
+        var store = NewStore();
+        var projects = store.LoadProjects();
+        Check(projects.Count == 1 && projects[0].Name == "未分類", "既定のプロジェクトがない");
+        var p = store.CreateProject("案件A");
+        var src = Noise();
+        var e = store.CreateCapture(p, src, "ウィンドウ名");
+        Check(File.Exists(Path.Combine(store.Root, "案件A", e.Id, "original.png")), "original.png がない");
+        Check(File.Exists(Path.Combine(store.Root, "案件A", e.Id, "document.json")), "document.json がない");
+        Check(SameRgb(Px(src), Px(ImageFiles.Load(e.OriginalPath))), "保存した元画像が違う");
+        Directory.CreateDirectory(Path.Combine(store.Root, "無関係"));
+        Check(store.LoadProjects().Count == 2, "無関係なフォルダがプロジェクトになった");
+        var list = store.LoadEntries(p);
+        Check(list.Count == 1 && list[0].Title == "ウィンドウ名", "一覧に出ない");
+    }
+
+    private static void ProjectNames()
+    {
+        var store = NewStore();
+        store.CreateProject("abc");
+        foreach (var bad in new[] { "", " ", "a/b", "..", "a.", " a", "CON", "com1.txt", "ABC", new string('x', 81) })
+            Check(store.ValidateProjectName(bad) != null, $"「{bad}」が通った");
+        Check(store.ValidateProjectName("2026年 資料 v1.2") == null, "正しい名前が拒否された");
+        Throws<ArgumentException>(() => store.CreateProject("..\\x"));
+    }
+
+    private static void RenameAndMove()
+    {
+        var store = NewStore();
+        var a = store.CreateProject("a");
+        var b = store.CreateProject("b");
+        var e = store.CreateCapture(a, Noise());
+        store.RenameProject(a, "A");
+        Check(a.Name == "A" && File.Exists(e.DocumentPath), "大文字への変更に失敗");
+        store.RenameProject(a, "新しい名前");
+        Check(File.Exists(e.DocumentPath), "名前変更後にパスが追従しない");
+        store.MoveEntry(e, b);
+        Check(store.LoadEntries(a).Count == 0 && store.LoadEntries(b).Count == 1 && File.Exists(e.OriginalPath), "移動に失敗");
+    }
+
+    private static void RoundTrip()
+    {
+        var store = NewStore();
+        var e = store.CreateCapture(store.LoadProjects()[0], Noise());
+        var s = new EditorSession(store, e);
+        var before = File.ReadAllBytes(e.OriginalPath);
+        var text = Shape(ShapeKind.Text, 10, 10, 10, 10);
+        text.Text = "日本語\n2行目";
+        s.AddShape(text);
+        s.AddShape(Shape(ShapeKind.Arrow, 5, 5, 90, 90));
+        s.Edit(() => { s.Doc.Gray = GrayMode.ImageOnly; s.Doc.SetCrop(new Rect(10, 10, 100, 50)); s.Doc.SetOutputSize(200, 100); });
+        _ = s.BaseImage;
+        s.Save();
+        Check(!s.Dirty, "保存後も未保存のまま");
+        var d = store.LoadDocument(e);
+        Check(d.ToJson() == s.Doc.ToJson(), "読み戻した内容が違う");
+        Check(d.Shapes[0].Text == "日本語\n2行目", "文字が違う");
+        Check(File.Exists(e.ThumbnailPath), "サムネイルがない");
+        Check(before.SequenceEqual(File.ReadAllBytes(e.OriginalPath)), "元画像が変わった");
+    }
+
+    private static void RejectsBadDocuments()
+    {
+        Throws<InvalidDataException>(() => CaptureDocument.FromJson("""{"version":99,"imageWidth":1,"imageHeight":1}"""));
+        Throws<InvalidDataException>(() => CaptureDocument.FromJson("""{"version":1,"imageWidth":10,"imageHeight":10,"crop":{"x":5,"y":0,"width":9,"height":5}}"""));
+        Throws<System.Text.Json.JsonException>(() => CaptureDocument.FromJson("{"));
+    }
+
+    private static void ShapesAreDrawn()
+    {
+        var src = Solid(Colors.White);
+        var r = Render(src, Doc(src, Shape(ShapeKind.Rectangle, 20, 20, 100, 80)));
+        Check(Near(At(r, 20, 50), Red) && At(r, 60, 50) == Colors.White, "矩形");
+        r = Render(src, Doc(src, Shape(ShapeKind.Arrow, 20, 60, 180, 60)));
+        Check(Near(At(r, 60, 60), Red) && Near(At(r, 172, 60), Red), "矢印");
+        var t = Shape(ShapeKind.Text, 20, 20, 20, 20);
+        t.Text = "テスト";
+        Check(!SameRgb(Px(src), Px(Render(src, Doc(src, t)))), "テキスト");
+        var n = Shape(ShapeKind.Step, 100, 60, 100, 60);
+        n.Number = 1;
+        Check(Near(At(Render(src, Doc(src, n)), 84, 60), Red), "連番");
+    }
+
+    private static void GrayModes()
+    {
+        var src = Solid(Color.FromRgb(200, 50, 20));
+        var d = Doc(src, Shape(ShapeKind.Rectangle, 20, 20, 100, 80));
+        static bool IsGray(Color c) => Math.Abs(c.R - c.G) <= 1 && Math.Abs(c.G - c.B) <= 1;
+        Check(!IsGray(At(Render(src, d), 150, 100)), "なし");
+        d.Gray = GrayMode.ImageOnly;
+        var r = Render(src, d);
+        Check(IsGray(At(r, 150, 100)) && Near(At(r, 20, 50), Red), "画像だけ");
+        d.Gray = GrayMode.All;
+        r = Render(src, d);
+        Check(IsGray(At(r, 150, 100)) && IsGray(At(r, 20, 50)), "図形も含む");
+    }
+
+    private static void Redactions()
+    {
+        var src = Noise();
+        var orig = Px(src);
+        foreach (var mode in Enum.GetValues<RedactionMode>())
+        {
+            var s = Shape(ShapeKind.Redaction, 30.4, 20.6, 90.2, 70.1);
+            s.Redaction = mode;
+            var px = Px(Render(src, Doc(src, s)));
+            int same = 0;
+            for (int y = 0; y < 120; y++)
+                for (int x = 0; x < 200; x++)
+                {
+                    int i = (y * 200 + x) * 4;
+                    bool eq = px[i] == orig[i] && px[i + 1] == orig[i + 1] && px[i + 2] == orig[i + 2];
+                    bool inside = x is >= 30 and < 91 && y is >= 20 and < 71;
+                    if (!inside) Check(eq, $"{mode}: 範囲外 ({x},{y}) が変わった");
+                    else if (eq) same++;
+                }
+            Check(same < 5, $"{mode}: 元の画素が {same} 個残っている");
+        }
+    }
+
+    private static void RedactionSurvivesResize()
+    {
+        // 白地の中央だけ黒。黒を白で塗りつぶして縮小したとき、黒が少しも混ざらないこと
+        var black = Solid(Colors.White);
+        var px = Px(black);
+        for (int y = 40; y < 80; y++) for (int x = 60; x < 140; x++) { int i = (y * 200 + x) * 4; px[i] = px[i + 1] = px[i + 2] = 0; }
+        var src = BitmapSource.Create(200, 120, 96, 96, PixelFormats.Bgr32, null, px, 800);
+        var s = Shape(ShapeKind.Redaction, 60, 40, 140, 80);
+        s.Redaction = RedactionMode.Fill;
+        s.Stroke = "#FFFFFFFF";
+        var d = Doc(src, s);
+        d.SetOutputSize(77, 41);
+        var r = Px(Render(src, d));
+        for (int i = 0; i < r.Length; i++) Check(i % 4 == 3 || r[i] >= 254, "塗りつぶしの下が混ざった");
+    }
+
+    private static void Crop()
+    {
+        var src = Noise();
+        var d = Doc(src);
+        d.SetCrop(new Rect(50, 30, 60, 40));
+        var r = Render(src, d);
+        Check(r.PixelWidth == 60 && r.PixelHeight == 40, "大きさが違う");
+        Check(At(r, 0, 0) == At(src, 50, 30) && At(r, 59, 39) == At(src, 109, 69), "位置がずれた");
+        d.SetOutputSize(30, 20);
+        d.SetCrop(null);
+        Check(d.Crop == null && d.FinalWidth == 100 && d.FinalHeight == 60, "解除で縮小率が維持されない");
+        d.SetCrop(new Rect(-50, -50, 5000, 5000));
+        Check(d.CropRect == new Int32Rect(0, 0, 200, 120), "画像の外にはみ出した");
+    }
+
+    private static void ResizeScalesShapes()
+    {
+        var src = Solid(Colors.White);
+        var d = Doc(src, Shape(ShapeKind.Rectangle, 20, 20, 100, 80));
+        d.SetOutputSize(400, 240);
+        var r = Render(src, d);
+        Check(r.PixelWidth == 400 && Near(At(r, 40, 100), Red) && At(r, 20, 50) == Colors.White, "図形が追従しない");
+        Check(!CaptureDocument.IsValidOutputSize(16000, 16000) && !CaptureDocument.IsValidOutputSize(0, 5), "上限が効かない");
+    }
+
+    private static void StepNumbers()
+    {
+        var store = NewStore();
+        var s = new EditorSession(store, store.CreateCapture(store.LoadProjects()[0], Noise()));
+        for (int i = 1; i <= 4; i++)
+        {
+            var n = Shape(ShapeKind.Step, i * 10, 10, i * 10, 10);
+            n.Number = s.Doc.NextStepNumber();
+            s.AddShape(n);
+        }
+        s.Selected = s.Doc.Shapes[0];
+        s.Reorder(true);
+        Check(s.Doc.Shapes[^1].Number == 1, "重ね順で番号が変わった");
+        s.Selected = s.Doc.Shapes.Single(x => x.Number == 2);
+        s.DeleteSelected();
+        Check(s.Doc.Shapes.OrderBy(x => x.X1).Select(x => x.Number).SequenceEqual([1, 2, 3]), "振り直しが違う");
+        s.Undo();
+        Check(s.Doc.Shapes.OrderBy(x => x.X1).Select(x => x.Number).SequenceEqual([1, 2, 3, 4]), "取り消しで戻らない");
+    }
+
+    private static void UndoRedo()
+    {
+        var store = NewStore();
+        var s = new EditorSession(store, store.CreateCapture(store.LoadProjects()[0], Noise()));
+        var empty = s.Doc.ToJson();
+        s.AddShape(Shape(ShapeKind.Rectangle, 1, 1, 50, 50));
+        s.Edit(() => s.Selected!.StrokeWidth = 5, "w");
+        s.Edit(() => s.Selected!.StrokeWidth = 9, "w");
+        s.BeginGesture();
+        s.Selected!.Offset(10, 10);
+        s.CommitGesture();
+        var full = s.Doc.ToJson();
+        s.BeginGesture();
+        s.Selected!.Offset(99, 99);
+        s.CancelGesture();
+        Check(s.Doc.ToJson() == full, "ドラッグの取り消し");
+        s.Undo(); s.Undo();
+        Check(s.Selected?.StrokeWidth == 4, "連続した変更が1回にまとまらない");
+        s.Undo();
+        Check(s.Doc.ToJson() == empty && !s.CanUndo, "最初まで戻らない");
+        s.Redo(); s.Redo(); s.Redo();
+        Check(s.Doc.ToJson() == full && !s.CanRedo, "やり直し");
+    }
+
+    private static void Export()
+    {
+        var img = Render(Noise(), Doc(Noise()));
+        var png = Path.Combine(_temp, "a.png");
+        var jpg = Path.Combine(_temp, "a.jpg");
+        ExportService.SaveImage(img, png);
+        ExportService.SaveImage(img, jpg);
+        Check(SameRgb(Px(img), Px(ImageFiles.Load(png))), "PNG の画素が違う");
+        var head = File.ReadAllBytes(jpg);
+        Check(head[0] == 0xFF && head[1] == 0xD8, "JPEG ではない");
+        Check(ExportService.SafeFileName("a:b/c?") == "a_b_c_" && ExportService.SafeFileName("...") == "capture", "ファイル名");
+    }
+
+    private static void DuplicateImage()
+    {
+        var store = NewStore();
+        var e = store.CreateCapture(store.LoadProjects()[0], Noise(), "元");
+        var s = new EditorSession(store, e);
+        s.AddShape(Shape(ShapeKind.Rectangle, 1, 1, 50, 50));
+        s.Save();
+        var c = store.DuplicateCapture(e);
+        Check(c.Id != e.Id && c.Project == e.Project && c.Title == "元 のコピー", "別の画像として追加されない");
+        Check(File.ReadAllBytes(c.OriginalPath).SequenceEqual(File.ReadAllBytes(e.OriginalPath)), "元画像が違う");
+        var t = new EditorSession(store, c);
+        Check(t.Doc.Shapes.Count == 1, "図形が複製されない");
+        t.Edit(() => t.Doc.Shapes.Clear());
+        t.Save();
+        Check(store.LoadDocument(e).Shapes.Count == 1, "複製の編集が元に影響した");
+    }
+
+    private static void Hotkeys()
+    {
+        foreach (var t in new[] { "PrintScreen", "Ctrl+PrintScreen", "Ctrl+Shift+1", "Alt+F9" })
+            Check(Hotkey.TryParse(t, out var h) && h.ToString() == t, t);
+        Check(Hotkey.TryParse("A", out var a) && !a.IsUsable, "文字だけのキーが使えてしまう");
+        Check(!Hotkey.TryParse("Ctrl+", out _) && !Hotkey.TryParse("", out _), "不正な文字列");
+        Check(new Hotkey(ModifierKeys.None, Key.Snapshot).IsUsable, "PrintScreen");
+    }
+}

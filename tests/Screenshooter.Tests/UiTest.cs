@@ -1,0 +1,115 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Screenshooter.Editing;
+using Screenshooter.Models;
+using Screenshooter.Services;
+using Screenshooter.Views;
+
+namespace Screenshooter.Tests;
+
+/// <summary>編集画面を画面の外に開き、実際の部品を操作する。SCREENSHOOTER_UI_SHOT に保存先を指定すると画面を画像で残す。</summary>
+internal static class UiTest
+{
+    private static void Check(bool ok, string what) => Program.Check(ok, what);
+
+    public static void Run()
+    {
+        Environment.SetEnvironmentVariable("SCREENSHOOTER_SETTINGS_DIR", Path.Combine(Program._temp, "ui-settings"));
+        var root = Path.Combine(Program._temp, "ui-data");
+        var store = new ProjectStore(root);
+        var project = store.LoadProjects()[0];
+        var entry = store.CreateCapture(project, Program.Noise(600, 400), "テスト画像");
+        project.Data.OpenTabs.Add(entry.Id);
+        store.SaveProject(project);
+
+        // App を使うと本物の起動処理が走り、実際の保存先に触れてしまう
+        _ = new Application { ThemeMode = ThemeMode.Light, ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        // 起動中のアプリとぶつからないキーにする
+        var w = new MainWindow(new AppSettings { RootFolder = root, RegionHotkey = "Ctrl+Alt+Shift+F23", WindowHotkey = "Ctrl+Alt+Shift+F24" })
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false,
+        };
+        try
+        {
+            w.Show();
+            Pump();
+            var view = (EditorView)w.FindName("Editor");
+            var canvas = view.Canvas;
+            var session = view.Session ?? throw new Exception("前回のタブが復元されない");
+            Point P(double x, double y) => canvas.ToView(new Point(x, y));
+            void Drag(Point a, Point b) { canvas.PointerDown(a); canvas.PointerMove(b); canvas.PointerUp(); Pump(); }
+            void Pick(string tool) { ((RadioButton)w.FindName("Tool" + tool)).IsChecked = true; Pump(); }
+            var outside = new Point(5, 5);
+
+            foreach (var tool in Descendants<RadioButton>(w))
+                Check(Descendants<System.Windows.Shapes.Path>(tool).Any(p => p.Data is { } d && !d.IsEmpty()), tool.Name + " のアイコンがない");
+
+            Pick("Rectangle");
+            Drag(P(50, 50), P(250, 200));
+            Check(session.Doc.Shapes.Count == 1 && Math.Abs(session.Doc.Shapes[0].X2 - 250) < 1, "矩形を描けない");
+            Shot(w, "selected");
+
+            foreach (var tool in new[] { "Select", "Rectangle", "Arrow", "Text", "Step", "Redaction", "Crop" })
+            {
+                session.Selected = session.Doc.Shapes[0];
+                Pick(tool);
+                canvas.PointerDown(outside); canvas.PointerUp(); Pump();
+                Check(canvas.Tool == Tool.Select && session.Selected == null, tool + ": 画像外クリックで選択に戻らない");
+                Check(session.Doc.Shapes.Count == 1 && session.Doc.Crop == null, tool + ": 画像外クリックで内容が変わった");
+            }
+
+            Pick("Redaction");
+            Drag(outside, P(40, 40));
+            Check(session.Doc.Shapes.Count == 2 && canvas.Tool == Tool.Redaction, "画像外から始めたドラッグで描けない");
+            Pick("Arrow");
+            Drag(P(400, 300), P(280, 220));
+            Pick("Step");
+            canvas.PointerDown(P(450, 100)); canvas.PointerUp(); Pump();
+            Check(session.Doc.Shapes.Count == 4, "矢印か連番を描けない");
+
+            var button = Descendants<Button>(w).Single(b => b.ToolTip is string t && t.Contains("Ctrl+Shift+D"));
+            button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump();
+            Check(view.Session != session && view.Session!.Doc.Shapes.Count == 4, "複製が新しいタブで開かない");
+            Check(store.LoadEntries(project).Count == 2, "複製がプロジェクトに追加されない");
+            Shot(w, "duplicated");
+        }
+        finally
+        {
+            w.SaveAll();
+            w.DisposeServices();
+            w.Hide();
+        }
+    }
+
+    private static void Pump()
+    {
+        var frame = new DispatcherFrame();
+        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => frame.Continue = false);
+        Dispatcher.PushFrame(frame);
+    }
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var c = VisualTreeHelper.GetChild(root, i);
+            if (c is T t) yield return t;
+            foreach (var x in Descendants<T>(c)) yield return x;
+        }
+    }
+
+    private static void Shot(Window w, string name)
+    {
+        if (Environment.GetEnvironmentVariable("SCREENSHOOTER_UI_SHOT") is not { Length: > 0 } dir) return;
+        Directory.CreateDirectory(dir);
+        var content = (FrameworkElement)w.Content;
+        var rtb = new RenderTargetBitmap((int)content.ActualWidth, (int)content.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(content);
+        ImageFiles.SavePng(rtb, Path.Combine(dir, name + ".png"));
+    }
+}

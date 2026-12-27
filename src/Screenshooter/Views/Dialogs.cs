@@ -1,0 +1,249 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using Microsoft.Win32;
+using Screenshooter.Capture;
+using Screenshooter.Models;
+
+namespace Screenshooter.Views;
+
+/// <summary>「OK / キャンセル」を持つ小さなダイアログの共通部分。</summary>
+public abstract class DialogBase : Window
+{
+    protected StackPanel Body { get; } = new();
+    private readonly TextBlock _error = new()
+    {
+        Foreground = Brushes.Firebrick, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed,
+    };
+
+    protected DialogBase(Window owner, string title, double width)
+    {
+        Owner = owner;
+        Title = title;
+        Width = width;
+        SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+
+        var ok = new Button { Content = "OK", MinWidth = 96, IsDefault = true };
+        ok.Click += (_, _) => { if (Accept()) DialogResult = true; };
+        var cancel = new Button { Content = "キャンセル", MinWidth = 96, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+        Content = new StackPanel
+        {
+            Margin = new Thickness(20),
+            Children =
+            {
+                Body, _error,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+                    Margin = new Thickness(0, 20, 0, 0), Children = { ok, cancel },
+                },
+            },
+        };
+    }
+
+    /// <summary>入力を確定する。問題があれば ShowError して false を返す。</summary>
+    protected abstract bool Accept();
+
+    protected bool ShowError(string text)
+    {
+        _error.Text = text;
+        _error.Visibility = Visibility.Visible;
+        return false;
+    }
+
+    protected static TextBlock Label(string text, double top = 0) => new() { Text = text, Margin = new Thickness(0, top, 0, 6), TextWrapping = TextWrapping.Wrap };
+
+    protected static TextBlock Note(string text) => new()
+    {
+        Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brushes.DimGray, Margin = new Thickness(0, 6, 0, 0),
+    };
+}
+
+/// <summary>名前などを1つ入力する。</summary>
+public sealed class PromptDialog : DialogBase
+{
+    private readonly TextBox _box;
+    private readonly Func<string, string?> _validate;
+
+    public string Value => _box.Text.Trim();
+
+    public PromptDialog(Window owner, string title, string label, string initial, Func<string, string?> validate) : base(owner, title, 420)
+    {
+        _validate = validate;
+        _box = new TextBox { Text = initial };
+        Body.Children.Add(Label(label));
+        Body.Children.Add(_box);
+        Loaded += (_, _) => { _box.Focus(); _box.SelectAll(); };
+    }
+
+    protected override bool Accept() => _validate(Value) is not { } error || ShowError(error);
+}
+
+/// <summary>出力サイズの変更。</summary>
+public sealed class ResizeDialog : DialogBase
+{
+    private readonly CaptureDocument _doc;
+    private readonly TextBox _w = new() { Width = 110 }, _h = new() { Width = 110 };
+    private readonly CheckBox _lock = new() { Content = "縦横比を固定する", IsChecked = true, Margin = new Thickness(0, 12, 0, 0) };
+    private readonly double _ratio;
+    private bool _updating;
+
+    public int ResultWidth { get; private set; }
+    public int ResultHeight { get; private set; }
+
+    public ResizeDialog(Window owner, CaptureDocument doc) : base(owner, "サイズ変更", 420)
+    {
+        _doc = doc;
+        _ratio = (double)doc.FinalWidth / doc.FinalHeight;
+        Set(doc.FinalWidth, doc.FinalHeight);
+
+        Body.Children.Add(Label($"元のサイズ: {doc.CropRect.Width} × {doc.CropRect.Height} px"));
+        Body.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children =
+            {
+                new TextBlock { Text = "幅", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _w,
+                new TextBlock { Text = "高さ", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 8, 0) }, _h,
+            },
+        });
+        Body.Children.Add(_lock);
+
+        var presets = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
+        foreach (int p in new[] { 25, 50, 75, 100, 200 })
+        {
+            var b = new Button { Content = p + "%", Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(10, 5, 10, 5) };
+            b.Click += (_, _) => Set(Math.Max(1, (int)Math.Round(doc.CropRect.Width * p / 100.0)), Math.Max(1, (int)Math.Round(doc.CropRect.Height * p / 100.0)));
+            presets.Children.Add(b);
+        }
+        Body.Children.Add(presets);
+        Body.Children.Add(Note("図形も一緒に拡大縮小します。いつでも元のサイズに戻せます。"));
+
+        _w.TextChanged += (_, _) => Link(_w, _h, 1 / _ratio);
+        _h.TextChanged += (_, _) => Link(_h, _w, _ratio);
+        Loaded += (_, _) => { _w.Focus(); _w.SelectAll(); };
+    }
+
+    private void Set(int w, int h)
+    {
+        _updating = true;
+        _w.Text = w.ToString();
+        _h.Text = h.ToString();
+        _updating = false;
+    }
+
+    private void Link(TextBox from, TextBox to, double factor)
+    {
+        if (_updating || _lock.IsChecked != true || !int.TryParse(from.Text, out int v)) return;
+        _updating = true;
+        to.Text = Math.Max(1, (int)Math.Round(v * factor)).ToString();
+        _updating = false;
+    }
+
+    protected override bool Accept()
+    {
+        if (!int.TryParse(_w.Text, out int w) || !int.TryParse(_h.Text, out int h) || !CaptureDocument.IsValidOutputSize(w, h))
+            return ShowError($"幅と高さは 1～{CaptureDocument.MaxOutputSide} の整数で、合計1億画素以内にしてください。");
+        ResultWidth = w;
+        ResultHeight = h;
+        return true;
+    }
+}
+
+/// <summary>ホットキーをそのまま押して入力する欄。</summary>
+public sealed class HotkeyBox : TextBox
+{
+    public Hotkey? Value { get; private set; }
+
+    public HotkeyBox(string initial)
+    {
+        SetResourceReference(StyleProperty, typeof(TextBox));
+        IsReadOnly = true;
+        IsReadOnlyCaretVisible = false;
+        InputMethod.SetIsInputMethodEnabled(this, false);
+        if (Hotkey.TryParse(initial, out var h)) Set(h);
+    }
+
+    private void Set(Hotkey h)
+    {
+        Value = h;
+        Text = h.ToString();
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key is Key.Tab or Key.Escape or Key.Enter) { base.OnPreviewKeyDown(e); return; }
+        e.Handled = true;
+        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) return;
+        Set(new Hotkey(Keyboard.Modifiers, key));
+    }
+
+    protected override void OnPreviewKeyUp(KeyEventArgs e)
+    {
+        // PrintScreen は KeyDown が届かない
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key != Key.Snapshot) return;
+        e.Handled = true;
+        Set(new Hotkey(Keyboard.Modifiers, key));
+    }
+}
+
+public sealed class SettingsDialog : DialogBase
+{
+    private readonly TextBox _root;
+    private readonly HotkeyBox _region, _window;
+    private readonly CheckBox _tray;
+
+    public string RootFolder => _root.Text.Trim();
+    public string RegionHotkey => _region.Text;
+    public string WindowHotkey => _window.Text;
+    public bool CloseToTray => _tray.IsChecked == true;
+
+    public SettingsDialog(Window owner, AppSettings s) : base(owner, "設定", 540)
+    {
+        _root = new TextBox { Text = s.RootFolder };
+        _region = new HotkeyBox(s.RegionHotkey);
+        _window = new HotkeyBox(s.WindowHotkey);
+        _tray = new CheckBox { Content = "ウィンドウを閉じても、トレイに常駐してホットキーを使えるようにする", IsChecked = s.CloseToTray, Margin = new Thickness(0, 18, 0, 0) };
+
+        var browse = new Button { Content = "参照…", Margin = new Thickness(8, 0, 0, 0) };
+        browse.Click += (_, _) =>
+        {
+            var d = new OpenFolderDialog { Title = "保存先フォルダ" };
+            if (Directory.Exists(RootFolder)) d.InitialDirectory = RootFolder;
+            if (d.ShowDialog(this) == true) _root.Text = d.FolderName;
+        };
+        var row = new DockPanel();
+        DockPanel.SetDock(browse, Dock.Right);
+        row.Children.Add(browse);
+        row.Children.Add(_root);
+
+        Body.Children.Add(Label("保存先フォルダ"));
+        Body.Children.Add(row);
+        Body.Children.Add(Note("変更しても、今の保存先にあるプロジェクトは移動しません。OneDrive などの同期フォルダを選ぶと、モザイクで隠す前の元画像も同期されます。"));
+        Body.Children.Add(Label("矩形キャプチャのホットキー（欄を選んでキーを押す）", 18));
+        Body.Children.Add(_region);
+        Body.Children.Add(Label("ウィンドウキャプチャのホットキー", 12));
+        Body.Children.Add(_window);
+        Body.Children.Add(_tray);
+    }
+
+    protected override bool Accept()
+    {
+        if (!Path.IsPathFullyQualified(RootFolder)) return ShowError("保存先は C:\\... のような完全なパスで指定してください。");
+        try { Directory.CreateDirectory(RootFolder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return ShowError("保存先を作成できません: " + ex.Message);
+        }
+        if (_region.Value is not { } r || _window.Value is not { } w) return ShowError("ホットキーを設定してください。");
+        if (!r.IsUsable || !w.IsUsable) return ShowError("ホットキーは PrintScreen、F1～F24、または Ctrl / Alt / Win との組み合わせにしてください。");
+        if (r == w) return ShowError("2つのホットキーに同じキーは使えません。");
+        return true;
+    }
+}

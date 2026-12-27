@@ -1,0 +1,141 @@
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Screenshooter.Models;
+
+namespace Screenshooter.Services;
+
+/// <summary>白黒化とモザイク等、画素に対する処理。</summary>
+public static class ImageProcessor
+{
+    /// <summary>元画像に白黒化とモザイク等を焼き込み、トリミングした画像を作る。</summary>
+    public static BitmapSource BuildBase(BitmapSource source, CaptureDocument doc)
+    {
+        int w = source.PixelWidth, h = source.PixelHeight, stride = w * 4;
+        var redactions = doc.Shapes.Where(s => s.Kind == ShapeKind.Redaction).ToList();
+        BitmapSource result = source;
+
+        if (doc.Gray != GrayMode.None || redactions.Count > 0)
+        {
+            var px = new byte[stride * h];
+            ToBgr32(source).CopyPixels(px, stride, 0);
+            if (doc.Gray != GrayMode.None) ToGray(px);
+            foreach (var r in redactions) Redact(px, w, h, r, doc.Gray == GrayMode.All);
+            result = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, stride);
+        }
+
+        if (doc.Crop != null) result = new CroppedBitmap(result, doc.CropRect);
+        if (result.CanFreeze) result.Freeze();
+        return result;
+    }
+
+    public static BitmapSource ToBgr32(BitmapSource source) =>
+        source.Format == PixelFormats.Bgr32 ? source : new FormatConvertedBitmap(source, PixelFormats.Bgr32, null, 0);
+
+    public static byte Luminance(byte r, byte g, byte b) => (byte)((r * 299 + g * 587 + b * 114 + 500) / 1000);
+
+    private static void ToGray(byte[] px)
+    {
+        for (int i = 0; i < px.Length; i += 4)
+            px[i] = px[i + 1] = px[i + 2] = Luminance(px[i + 2], px[i + 1], px[i]);
+    }
+
+    private static void Redact(byte[] px, int w, int h, ShapeItem s, bool grayFill)
+    {
+        // 少しでも掛かった画素は隠す
+        var b = s.Box;
+        int x0 = (int)Math.Clamp(Math.Floor(b.Left), 0, w), x1 = (int)Math.Clamp(Math.Ceiling(b.Right), 0, w);
+        int y0 = (int)Math.Clamp(Math.Floor(b.Top), 0, h), y1 = (int)Math.Clamp(Math.Ceiling(b.Bottom), 0, h);
+        if (x1 <= x0 || y1 <= y0) return;
+
+        int strength = Math.Clamp(s.Strength, 4, 200);
+        switch (s.Redaction)
+        {
+            case RedactionMode.Fill: Fill(px, w, x0, y0, x1, y1, s, grayFill); break;
+            case RedactionMode.Blur: Blur(px, w, x0, y0, x1, y1, strength); break;
+            default: Mosaic(px, w, x0, y0, x1, y1, strength); break;
+        }
+    }
+
+    private static void Fill(byte[] px, int w, int x0, int y0, int x1, int y1, ShapeItem s, bool gray)
+    {
+        var c = DocumentRenderer.ParseColor(s.Stroke, gray); // 透けないよう不透明度は無視する
+        for (int y = y0; y < y1; y++)
+            for (int i = (y * w + x0) * 4, end = (y * w + x1) * 4; i < end; i += 4)
+            {
+                px[i] = c.B; px[i + 1] = c.G; px[i + 2] = c.R;
+            }
+    }
+
+    private static void Mosaic(byte[] px, int w, int x0, int y0, int x1, int y1, int size)
+    {
+        for (int by = y0; by < y1; by += size)
+            for (int bx = x0; bx < x1; bx += size)
+            {
+                int ex = Math.Min(bx + size, x1), ey = Math.Min(by + size, y1);
+                long b = 0, g = 0, r = 0;
+                for (int y = by; y < ey; y++)
+                    for (int x = bx; x < ex; x++)
+                    {
+                        int i = (y * w + x) * 4;
+                        b += px[i]; g += px[i + 1]; r += px[i + 2];
+                    }
+                int n = (ex - bx) * (ey - by);
+                byte bb = (byte)(b / n), gg = (byte)(g / n), rr = (byte)(r / n);
+                for (int y = by; y < ey; y++)
+                    for (int x = bx; x < ex; x++)
+                    {
+                        int i = (y * w + x) * 4;
+                        px[i] = bb; px[i + 1] = gg; px[i + 2] = rr;
+                    }
+            }
+    }
+
+    /// <summary>移動平均を3回かけてガウスぼかしに近づける。範囲外の画素は使わない。</summary>
+    private static void Blur(byte[] px, int w, int x0, int y0, int x1, int y1, int radius)
+    {
+        int rw = x1 - x0, rh = y1 - y0;
+        for (int pass = 0; pass < 3; pass++)
+        {
+            Parallel.For(y0, y1, y => BoxLine(px, (y * w + x0) * 4, 4, rw, radius));
+            Parallel.For(x0, x1, x => BoxLine(px, (y0 * w + x) * 4, w * 4, rh, radius));
+        }
+    }
+
+    private static void BoxLine(byte[] px, int start, int step, int n, int radius)
+    {
+        var src = new byte[n];
+        for (int ch = 0; ch < 3; ch++)
+        {
+            for (int k = 0; k < n; k++) src[k] = px[start + ch + k * step];
+            int sum = 0, count = 0;
+            for (int k = 0; k <= Math.Min(radius, n - 1); k++) { sum += src[k]; count++; }
+            for (int k = 0; k < n; k++)
+            {
+                px[start + ch + k * step] = (byte)(sum / count);
+                if (k + radius + 1 < n) { sum += src[k + radius + 1]; count++; }
+                if (k - radius >= 0) { sum -= src[k - radius]; count--; }
+            }
+        }
+    }
+}
+
+/// <summary>焼き込み済みの画像を、内容が変わらない限り使い回す。</summary>
+public sealed class BaseImageCache(BitmapSource source)
+{
+    private string? _key;
+    private BitmapSource? _image;
+
+    public BitmapSource Get(CaptureDocument doc)
+    {
+        var key = $"{doc.Gray}|{doc.CropRect}|" + string.Join(";", doc.Shapes
+            .Where(s => s.Kind == ShapeKind.Redaction)
+            .Select(s => FormattableString.Invariant($"{s.X1},{s.Y1},{s.X2},{s.Y2},{s.Redaction},{s.Strength},{s.Stroke}")));
+        if (_image == null || key != _key)
+        {
+            _image = ImageProcessor.BuildBase(source, doc);
+            _key = key;
+        }
+        return _image;
+    }
+}

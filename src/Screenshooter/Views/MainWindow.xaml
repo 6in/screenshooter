@@ -1,0 +1,320 @@
+<Window x:Class="Screenshooter.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:editing="clr-namespace:Screenshooter.Editing"
+        xmlns:views="clr-namespace:Screenshooter.Views"
+        Title="Screenshooter" Width="1360" Height="860" MinWidth="900" MinHeight="560"
+        WindowStartupLocation="CenterScreen" Icon="/Screenshooter;component/Assets/app.ico" UseLayoutRounding="True">
+    <Window.Resources>
+        <Style x:Key="Glyph" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="IconText" TargetType="TextBlock">
+            <Setter Property="Margin" Value="7,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="IconPath" TargetType="Path">
+            <Setter Property="Width" Value="16"/>
+            <Setter Property="Height" Value="16"/>
+            <Setter Property="Stroke" Value="#30343C"/>
+            <Setter Property="StrokeThickness" Value="1.4"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Bar" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Padding" Value="9,6"/>
+            <Setter Property="Margin" Value="0,0,4,0"/>
+            <Setter Property="Focusable" Value="False"/>
+        </Style>
+        <Style x:Key="ToolButton" TargetType="RadioButton">
+            <Setter Property="GroupName" Value="Tools"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Margin" Value="0,0,3,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="B" CornerRadius="5" Padding="8,5" Background="Transparent">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Width="16" Height="16" Stroke="#30343C" StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                                <ContentPresenter Margin="6,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#E6E9EE"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#CFE0FB"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="FlatItem" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="B" CornerRadius="6" Padding="{TemplateBinding Padding}" Background="Transparent">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#E6E9EE"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#CFE0FB"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="TabItemStyle" TargetType="ListBoxItem" BasedOn="{StaticResource FlatItem}">
+            <Setter Property="Margin" Value="0,0,4,0"/>
+            <Setter Property="Padding" Value="10,4,4,4"/>
+        </Style>
+        <Style x:Key="PropLabel" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Foreground" Value="#555B66"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Background="#F7F8FA">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="250" MinWidth="190" MaxWidth="480"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- 左: プロジェクトと画像 -->
+        <Grid Margin="10,10,6,10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="1*" MinHeight="90"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="2.4*" MinHeight="120"/>
+            </Grid.RowDefinitions>
+            <DockPanel Margin="4,0,0,6">
+                <Button x:Name="NewProjectButton" DockPanel.Dock="Right" Style="{StaticResource Bar}" Margin="0" Click="NewProject_Click" ToolTip="新しいプロジェクト">
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" FontSize="12"/>
+                </Button>
+                <TextBlock Text="プロジェクト" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </DockPanel>
+            <ListBox x:Name="ProjectList" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="0"
+                     ItemContainerStyle="{StaticResource FlatItem}" SelectionChanged="ProjectList_SelectionChanged"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE8B7;" Foreground="#5B6472"/>
+                            <TextBlock Text="{Binding Name}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+                <ListBox.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="名前を変更…" Click="RenameProject_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE8AC;"/></MenuItem.Icon></MenuItem>
+                        <MenuItem Header="フォルダを開く" Click="OpenProjectFolder_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE838;"/></MenuItem.Icon></MenuItem>
+                        <Separator/>
+                        <MenuItem Header="ごみ箱へ移動…" Click="DeleteProject_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE74D;"/></MenuItem.Icon></MenuItem>
+                    </ContextMenu>
+                </ListBox.ContextMenu>
+            </ListBox>
+            <TextBlock x:Name="EntryHeader" Grid.Row="2" Text="画像" FontWeight="SemiBold" Margin="4,12,0,6"/>
+            <ListBox x:Name="EntryList" Grid.Row="3" Background="Transparent" BorderThickness="0" Padding="0"
+                     ItemContainerStyle="{StaticResource FlatItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     PreviewMouseLeftButtonUp="EntryList_MouseUp" KeyDown="EntryList_KeyDown">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel>
+                            <Border Width="72" Height="46" Background="#E1E5EB" CornerRadius="3" ClipToBounds="True">
+                                <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            </Border>
+                            <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                                <TextBlock Text="{Binding CreatedText}" FontSize="11" Foreground="#6B7280" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+                <ListBox.ContextMenu>
+                    <ContextMenu Opened="EntryMenu_Opened">
+                        <MenuItem Header="開く" Click="OpenEntry_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE8E5;"/></MenuItem.Icon></MenuItem>
+                        <MenuItem Header="画像を複製" Click="DuplicateEntry_Click"><MenuItem.Icon><Path Style="{StaticResource IconPath}" Data="M1,5 H11 V15 H1 Z M5,5 V1 H15 V11 H11 M6,7.5 V12.5 M3.5,10 H8.5"/></MenuItem.Icon></MenuItem>
+                        <MenuItem Header="名前を変更…" Click="RenameEntry_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE8AC;"/></MenuItem.Icon></MenuItem>
+                        <MenuItem x:Name="MoveMenu" Header="別のプロジェクトへ移動"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE8DE;"/></MenuItem.Icon></MenuItem>
+                        <MenuItem Header="フォルダを開く" Click="OpenEntryFolder_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE838;"/></MenuItem.Icon></MenuItem>
+                        <Separator/>
+                        <MenuItem Header="ごみ箱へ移動…" Click="DeleteEntry_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE74D;"/></MenuItem.Icon></MenuItem>
+                    </ContextMenu>
+                </ListBox.ContextMenu>
+            </ListBox>
+        </Grid>
+        <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Center" Background="Transparent"/>
+
+        <!-- 右: 編集画面 -->
+        <DockPanel Grid.Column="2" Margin="2,10,10,6">
+            <!-- 通知 -->
+            <Border x:Name="Notice" DockPanel.Dock="Top" Background="#FFF6DB" BorderBrush="#F0D58A" BorderThickness="1" CornerRadius="6"
+                    Padding="12,8" Margin="0,0,0,8" Visibility="Collapsed">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Style="{StaticResource Bar}" Click="NoticeOpen_Click"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE713;"/><TextBlock Style="{StaticResource IconText}" Text="Windows の設定を開く"/></StackPanel></Button>
+                        <Button Style="{StaticResource Bar}" Margin="0" Click="NoticeClose_Click"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/><TextBlock Style="{StaticResource IconText}" Text="今後表示しない"/></StackPanel></Button>
+                    </StackPanel>
+                    <TextBlock x:Name="NoticeText" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                </DockPanel>
+            </Border>
+
+            <!-- 主な操作 -->
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                <Button DockPanel.Dock="Right" Style="{StaticResource Bar}" Margin="0" Click="Settings_Click" ToolTip="設定">
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE713;"/>
+                </Button>
+                <WrapPanel>
+                    <Button x:Name="RegionButton" Style="{StaticResource Bar}" Click="CaptureRegion_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M1,5 V1 H5 M11,1 H15 V5 M15,11 V15 H11 M5,15 H1 V11" Width="16" Height="16" Stroke="#1F5FBF" StrokeThickness="1.8"/>
+                            <TextBlock Style="{StaticResource IconText}" Text="矩形キャプチャ"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="WindowButton" Style="{StaticResource Bar}" Margin="0,0,14,0" Click="CaptureWindow_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M1,2 H15 V14 H1 Z M1,5.5 H15" Width="16" Height="16" Stroke="#1F5FBF" StrokeThickness="1.8"/>
+                            <TextBlock Style="{StaticResource IconText}" Text="ウィンドウ"/>
+                        </StackPanel>
+                    </Button>
+                    <StackPanel x:Name="DocActions" Orientation="Horizontal">
+                        <Button x:Name="UndoButton" Style="{StaticResource Bar}" Click="Undo_Click" ToolTip="元に戻す (Ctrl+Z)"><TextBlock Style="{StaticResource Glyph}" Text="&#xE7A7;"/></Button>
+                        <Button x:Name="RedoButton" Style="{StaticResource Bar}" Margin="0,0,14,0" Click="Redo_Click" ToolTip="やり直し (Ctrl+Y)"><TextBlock Style="{StaticResource Glyph}" Text="&#xE7A6;"/></Button>
+                        <Button Style="{StaticResource Bar}" Click="DuplicateImage_Click" ToolTip="画像と図形を複製して、プロジェクトに追加 (Ctrl+Shift+D)"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M1,5 H11 V15 H1 Z M5,5 V1 H15 V11 H11 M6,7.5 V12.5 M3.5,10 H8.5"/><TextBlock Style="{StaticResource IconText}" Text="画像を複製"/></StackPanel></Button>
+                        <Button Style="{StaticResource Bar}" Click="Copy_Click" ToolTip="画像をクリップボードにコピー (Ctrl+C)">
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8C8;"/><TextBlock Style="{StaticResource IconText}" Text="コピー"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Bar}" Click="Export_Click" ToolTip="画像として保存 (Ctrl+S)">
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;"/><TextBlock Style="{StaticResource IconText}" Text="画像として保存"/></StackPanel>
+                        </Button>
+                    </StackPanel>
+                </WrapPanel>
+            </DockPanel>
+
+            <!-- タブ -->
+            <ListBox x:Name="Tabs" DockPanel.Dock="Top" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,6"
+                     ItemContainerStyle="{StaticResource TabItemStyle}" SelectionChanged="Tabs_SelectionChanged"
+                     ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                     PreviewMouseWheel="Tabs_Wheel" PreviewMouseDown="Tabs_MouseDown">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Entry.Title}" MaxWidth="170" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Entry.Title}"/>
+                            <Button Click="CloseTab_Click" Focusable="False" Padding="5" Margin="6,0,0,0" Background="Transparent" BorderThickness="0" ToolTip="タブを閉じる（画像は残ります）">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE711;" FontSize="9"/>
+                            </Button>
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <!-- 状態表示 -->
+            <DockPanel DockPanel.Dock="Bottom" Margin="4,6,0,0">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <TextBlock x:Name="SizeText" VerticalAlignment="Center" Margin="0,0,16,0" Foreground="#555B66"/>
+                    <Button Style="{StaticResource Bar}" Padding="7,3" Click="ZoomOut_Click" ToolTip="縮小 (Ctrl+ホイール)"><TextBlock Text="－"/></Button>
+                    <Button x:Name="ZoomButton" Style="{StaticResource Bar}" Padding="7,3" MinWidth="62" Click="ZoomActual_Click" ToolTip="等倍で表示 (Ctrl+1)"/>
+                    <Button Style="{StaticResource Bar}" Padding="7,3" Click="ZoomIn_Click" ToolTip="拡大 (Ctrl+ホイール)"><TextBlock Text="＋"/></Button>
+                    <Button Style="{StaticResource Bar}" Padding="7,3" Margin="0" Click="ZoomFit_Click" ToolTip="画面に合わせる (Ctrl+0)"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE9A6;"/><TextBlock Style="{StaticResource IconText}" Text="全体"/></StackPanel></Button>
+                </StackPanel>
+                <TextBlock x:Name="Status" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="#555B66"/>
+            </DockPanel>
+
+            <Border Background="White" CornerRadius="8" BorderBrush="#DDE1E7" BorderThickness="1">
+                <Grid>
+                    <DockPanel x:Name="EditorArea">
+                        <!-- 描画ツール -->
+                        <WrapPanel DockPanel.Dock="Top" Margin="8,7,8,4">
+                            <RadioButton x:Name="ToolSelect" Style="{StaticResource ToolButton}" Content="選択" ToolTip="選択 (V)" Tag="M3,1 L13,9 L8.5,9.8 L11,14.5 L9,15.3 L6.8,10.6 L3,13.5 Z" IsChecked="True" Checked="Tool_Checked"/>
+                            <RadioButton x:Name="ToolRectangle" Style="{StaticResource ToolButton}" Content="矩形" ToolTip="矩形 (R)　Shiftで正方形" Tag="M1,3 H15 V13 H1 Z" Checked="Tool_Checked"/>
+                            <RadioButton x:Name="ToolEllipse" Style="{StaticResource ToolButton}" Content="楕円" ToolTip="楕円 (E)　Shiftで正円" Tag="M1,8 A7,5.5 0 1 1 15,8 A7,5.5 0 1 1 1,8 Z" Checked="Tool_Checked"/>
+                            <RadioButton x:Name="ToolArrow" Style="{StaticResource ToolButton}" Content="矢印" ToolTip="矢印 (A)　Shiftで45度刻み" Tag="M2,14 L14,2 M7,2 H14 V9" Checked="Tool_Checked"/>
+                            <RadioButton x:Name="ToolText" Style="{StaticResource ToolButton}" Content="テキスト" ToolTip="テキスト (T)　Ctrl+Enterで確定" Tag="M2,4 V2 H14 V4 M8,2 V14 M5.5,14 H10.5" Checked="Tool_Checked"/>
+                            <RadioButton x:Name="ToolStep" Style="{StaticResource ToolButton}" Content="連番" ToolTip="連番スタンプ (N)" Tag="M1,8 A7,7 0 1 1 15,8 A7,7 0 1 1 1,8 Z M6.5,6 L8.5,4.5 V11.5" Checked="Tool_Checked"/>
+                            <RadioButton x:Name="ToolRedaction" Style="{StaticResource ToolButton}" Content="モザイク" ToolTip="モザイク/ぼかし/塗りつぶし (M)" Tag="M1,1 H15 V15 H1 Z M1,5.7 H15 M1,10.3 H15 M5.7,1 V15 M10.3,1 V15" Checked="Tool_Checked"/>
+                            <RadioButton x:Name="ToolCrop" Style="{StaticResource ToolButton}" Content="トリミング" ToolTip="トリミング (C)" Tag="M4,0 V12 H16 M0,4 H12 V16" Checked="Tool_Checked"/>
+                            <Border Width="1" Background="#DDE1E7" Margin="6,3,10,3"/>
+                            <Button x:Name="UncropButton" Style="{StaticResource Bar}" Click="Uncrop_Click"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M4,0 V12 H16 M0,4 H12 V16 M1,15 L15,1"/><TextBlock Style="{StaticResource IconText}" Text="トリミング解除"/></StackPanel></Button>
+                            <Button Style="{StaticResource Bar}" Click="Resize_Click"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M9,1 H15 V7 M15,1 L9.5,6.5 M7,15 H1 V9 M1,15 L6.5,9.5"/><TextBlock Style="{StaticResource IconText}" Text="サイズ変更…"/></StackPanel></Button>
+                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M1,8 A7,7 0 1 1 15,8 A7,7 0 1 1 1,8 Z M8,1 A7,7 0 0 1 8,15 Z" Margin="8,0,6,0"/>
+                            <TextBlock Style="{StaticResource PropLabel}" Text="白黒"/>
+                            <ComboBox x:Name="GrayBox" Width="140" SelectionChanged="Gray_Changed" Focusable="False">
+                                <ComboBoxItem Content="なし"/>
+                                <ComboBoxItem Content="画像だけ"/>
+                                <ComboBoxItem Content="図形も含む"/>
+                            </ComboBox></StackPanel>
+                        </WrapPanel>
+                        <!-- 図形の設定 -->
+                        <WrapPanel DockPanel.Dock="Top" Margin="12,2,8,7" MinHeight="36">
+                            <StackPanel x:Name="PropRedaction" Orientation="Horizontal" Margin="0,2,16,2">
+                                <TextBlock Style="{StaticResource PropLabel}" Text="種類"/>
+                                <ComboBox x:Name="RedactionBox" Width="130" SelectionChanged="Redaction_Changed" Focusable="False">
+                                    <ComboBoxItem Content="モザイク"/>
+                                    <ComboBoxItem Content="ぼかし"/>
+                                    <ComboBoxItem Content="塗りつぶし"/>
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel x:Name="PropStrength" Orientation="Horizontal" Margin="0,2,16,2">
+                                <TextBlock Style="{StaticResource PropLabel}" Text="強さ"/>
+                                <Slider x:Name="StrengthSlider" Width="130" Minimum="8" Maximum="80" VerticalAlignment="Center" ValueChanged="Strength_Changed" Focusable="False"/>
+                                <TextBlock x:Name="StrengthText" Width="26" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                            </StackPanel>
+                            <StackPanel x:Name="PropStroke" Orientation="Horizontal" Margin="0,2,16,2">
+                                <TextBlock Style="{StaticResource PropLabel}" Text="色"/>
+                                <views:ColorButton x:Name="StrokeButton" Focusable="False"/>
+                            </StackPanel>
+                            <StackPanel x:Name="PropFill" Orientation="Horizontal" Margin="0,2,16,2">
+                                <TextBlock x:Name="FillLabel" Style="{StaticResource PropLabel}" Text="塗り"/>
+                                <views:ColorButton x:Name="FillButton" AllowNone="True" Focusable="False"/>
+                            </StackPanel>
+                            <StackPanel x:Name="PropWidth" Orientation="Horizontal" Margin="0,2,16,2">
+                                <TextBlock Style="{StaticResource PropLabel}" Text="太さ"/>
+                                <Slider x:Name="WidthSlider" Width="130" Minimum="1" Maximum="30" VerticalAlignment="Center" ValueChanged="Width_Changed" Focusable="False"/>
+                                <TextBlock x:Name="WidthText" Width="26" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                            </StackPanel>
+                            <StackPanel x:Name="PropFont" Orientation="Horizontal" Margin="0,2,16,2">
+                                <TextBlock Style="{StaticResource PropLabel}" Text="フォント"/>
+                                <ComboBox x:Name="FontBox" Width="190" SelectionChanged="Font_Changed"/>
+                            </StackPanel>
+                            <StackPanel x:Name="PropFontSize" Orientation="Horizontal" Margin="0,2,16,2">
+                                <TextBlock Style="{StaticResource PropLabel}" Text="大きさ"/>
+                                <Slider x:Name="FontSizeSlider" Width="150" Minimum="10" Maximum="160" VerticalAlignment="Center" ValueChanged="FontSize_Changed" Focusable="False"/>
+                                <TextBlock x:Name="FontSizeText" Width="30" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                            </StackPanel>
+                            <StackPanel x:Name="PropActions" Orientation="Horizontal" Margin="0,2,0,2">
+                                <Button Style="{StaticResource Bar}" Click="ToFront_Click"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M1,1 H15 M8,15 V4.5 M3.5,9 L8,4.5 L12.5,9"/><TextBlock Style="{StaticResource IconText}" Text="最前面へ"/></StackPanel></Button>
+                                <Button Style="{StaticResource Bar}" Click="ToBack_Click"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M1,15 H15 M8,1 V11.5 M3.5,7 L8,11.5 L12.5,7"/><TextBlock Style="{StaticResource IconText}" Text="最背面へ"/></StackPanel></Button>
+                                <Button Style="{StaticResource Bar}" Click="Duplicate_Click" ToolTip="選択中の図形を複製 (Ctrl+D)"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M1,5 H11 V15 H1 Z M5,5 V1 H15 V11 H11 M6,7.5 V12.5 M3.5,10 H8.5"/><TextBlock Style="{StaticResource IconText}" Text="図形を複製"/></StackPanel></Button>
+                                <Button Style="{StaticResource Bar}" Click="DeleteShape_Click" ToolTip="選択中の図形を削除 (Delete)"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE74D;"/><TextBlock Style="{StaticResource IconText}" Text="削除"/></StackPanel></Button>
+                            </StackPanel>
+                            <TextBlock x:Name="PropHint" VerticalAlignment="Center" Foreground="#6B7280"/>
+                        </WrapPanel>
+                        <editing:EditorView x:Name="Editor"/>
+                    </DockPanel>
+                    <StackPanel x:Name="EmptyView" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock Text="画像が開かれていません" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="EmptyHint" Margin="0,10,0,0" Foreground="#6B7280" TextAlignment="Center"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </DockPanel>
+    </Grid>
+</Window>
