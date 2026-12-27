@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows.Media.Imaging;
 using Microsoft.VisualBasic.FileIO;
 using Screenshooter.Models;
@@ -228,7 +229,45 @@ public sealed class ProjectStore
         var doc = LoadDocument(source);
         doc.Title += " のコピー";
         doc.CreatedAt = DateTime.Now;
-        return AddFolder(source.Project, NewCaptureId(source.Project, doc.CreatedAt), doc, path => File.Copy(source.OriginalPath, path));
+        return AddFolder(source.Project, NewCaptureId(source.Project, doc.CreatedAt), doc, path =>
+        {
+            File.Copy(source.OriginalPath, path);
+            foreach (var name in ImageNames(doc))
+                if (PastedImagePath(source, name) is { } from && File.Exists(from)) File.Copy(from, Path.Combine(Path.GetDirectoryName(path)!, name));
+        });
+    }
+
+    // ---- 貼り付けた画像 ----
+
+    private static IEnumerable<string> ImageNames(CaptureDocument doc) => doc.Shapes.Select(s => s.ImageFile).OfType<string>().Distinct();
+
+    /// <summary>このアプリが付けた名前なら場所を返す。フォルダの外などを指す名前は使わない。</summary>
+    private static string? PastedImagePath(CaptureEntry e, string name) =>
+        Regex.IsMatch(name, @"^image-[0-9a-f]{12}\.png\z") ? Path.Combine(e.Folder, name) : null;
+
+    public string SavePastedImage(CaptureEntry e, BitmapSource image)
+    {
+        var name = $"image-{Guid.NewGuid().ToString("N")[..12]}.png";
+        ImageFiles.SavePng(image, Path.Combine(e.Folder, name));
+        return name;
+    }
+
+    public BitmapSource? LoadPastedImage(CaptureEntry e, string name)
+    {
+        try { return PastedImagePath(e, name) is { } path ? ImageFiles.Load(path) : null; }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>図形の削除で使われなくなった、貼り付け画像のファイルを消す。元に戻す履歴のない、開いた直後に呼ぶ。</summary>
+    public void RemoveUnusedImages(CaptureEntry e, CaptureDocument doc)
+    {
+        try
+        {
+            var used = ImageNames(doc).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var path in Directory.GetFiles(e.Folder, "image-*.png"))
+                if (PastedImagePath(e, Path.GetFileName(path)) != null && !used.Contains(Path.GetFileName(path))) File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // 次に開いたときに消す
     }
 
     private static string NewCaptureId(Project project, DateTime time)

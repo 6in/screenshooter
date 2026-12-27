@@ -2,10 +2,11 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Windows;
+using System.Windows.Media.Imaging;
 
 namespace Screenshooter.Models;
 
-public enum ShapeKind { Rectangle, Ellipse, Arrow, Text, Step, Redaction, Cursor }
+public enum ShapeKind { Rectangle, Ellipse, Arrow, Text, Step, Redaction, Cursor, Image }
 
 public enum CursorShape { Arrow, Hand, Text, ResizeHorizontal, ResizeVertical, ResizeDiagonalDown, ResizeDiagonalUp, Move }
 
@@ -19,7 +20,7 @@ public sealed class ShapeItem
     public string Id { get; set; } = NewId();
     public ShapeKind Kind { get; set; }
 
-    // 矩形・楕円・モザイク: 対角の2点 / 矢印: 始点と終点 / テキスト: 左上(1のみ) / 連番: 中心(1のみ) / カーソル: 指す位置(1のみ)
+    // 矩形・楕円・モザイク・貼り付けた画像: 対角の2点 / 矢印: 始点と終点 / テキスト: 左上(1のみ) / 連番: 中心(1のみ) / カーソル: 指す位置(1のみ)
     public double X1 { get; set; }
     public double Y1 { get; set; }
     public double X2 { get; set; }
@@ -40,6 +41,9 @@ public sealed class ShapeItem
     public RedactionMode Redaction { get; set; }
     /// <summary>モザイクの1マス、またはぼかし半径（ピクセル）。</summary>
     public int Strength { get; set; } = 24;
+
+    /// <summary>貼り付けた画像のファイル名。画像フォルダの中に置く。</summary>
+    public string? ImageFile { get; set; }
 
     public CursorShape Cursor { get; set; }
     /// <summary>カーソルの大きさ（ピクセル）。Windows の標準は 32。</summary>
@@ -102,6 +106,9 @@ public sealed class CaptureDocument
     public Int32Rect CropRect => Crop is { } c
         ? new Int32Rect(c.X, c.Y, c.Width, c.Height)
         : new Int32Rect(0, 0, ImageWidth, ImageHeight);
+
+    /// <summary>貼り付けた画像をファイル名から取得する。読み込めなければ null を返す。</summary>
+    [JsonIgnore] public Func<string, BitmapSource?>? ImageSource { get; set; }
 
     [JsonIgnore] public int FinalWidth => OutputWidth ?? CropRect.Width;
     [JsonIgnore] public int FinalHeight => OutputHeight ?? CropRect.Height;

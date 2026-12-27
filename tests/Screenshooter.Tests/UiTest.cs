@@ -97,6 +97,36 @@ internal static class UiTest
             Drag(P(122, 262), P(152, 272));
             Check(copied.Selected == cursors[0] && Math.Abs(cursors[0].X1 - 150) < 1 && kinds.SelectedIndex == (int)CursorShape.Hand, "カーソルを選んで動かせない");
             Shot(w, "cursor-tool");
+            // 貼り付け: 見えている範囲の中央に置き、角のドラッグでは縦横比を保つ
+            var paste = (Button)w.FindName("PasteButton");
+            int count = copied.Doc.Shapes.Count;
+            w.ReadClipboard = () => Task.FromResult<BitmapSource?>(null);
+            paste.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Check(copied.Doc.Shapes.Count == count && ((TextBlock)w.FindName("Status")).Text.Contains("画像がありません"), "画像がないときの案内が出ない");
+            Pick("Rectangle");
+            w.ReadClipboard = () => Task.FromResult<BitmapSource?>(Program.Noise(200, 100));
+            paste.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump();
+            var pasted = copied.Selected!;
+            Check(pasted.Kind == ShapeKind.Image && canvas.Tool == Tool.Select && Math.Abs(pasted.X1 - 200) <= 1 && Math.Abs(pasted.Y1 - 150) <= 1, $"貼り付けの位置が違う: {pasted.X1},{pasted.Y1}");
+            Drag(P(pasted.X2, pasted.Y2), P(pasted.X1 + 300, pasted.Y1 + 60));
+            Check(Math.Abs(pasted.Box.Width - 300) < 1 && Math.Abs(pasted.Box.Height - 150) < 1, "縦横比が保たれない: " + pasted.Box);
+            Drag(P(pasted.X1 + 290, pasted.Y1 + 140), P(pasted.X1 + 310, pasted.Y1 + 150));
+            Check(Math.Abs(pasted.X1 - 220) <= 1 && Math.Abs(pasted.Box.Width - 300) < 1, "貼り付けた画像を動かせない: " + pasted.Box);
+            Shot(w, "pasted");
+            ((Button)w.FindName("ResetImageButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Check(Math.Abs(pasted.Box.Width - 200) < 1 && Math.Abs(pasted.Box.Height - 100) < 1, "元の大きさに戻らない");
+            // 利用者のクリップボードを書き換えないよう、実物を使う確認は GitHub 上だけで行う
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+            {
+                var copy = ExportService.CopyAsync(Program.Noise(30, 20));
+                WaitFor(() => copy.IsCompleted, 3000);
+                var read = ExportService.ReadClipboardAsync();
+                WaitFor(() => read.IsCompleted, 3000);
+                Check(read.Result is { PixelWidth: 30, PixelHeight: 20 }, "クリップボードから読めない");
+                Console.WriteLine("     実際のクリップボード: OK");
+            }
+            else Console.WriteLine("     実際のクリップボード: 省略");
             Settings(w);
             Timer(w, settings);
         }

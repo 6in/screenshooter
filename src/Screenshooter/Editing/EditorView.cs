@@ -60,6 +60,14 @@ public sealed class EditorView : ContentControl
         }
     }
 
+    /// <summary>今見えている範囲の中心（元画像の座標）。</summary>
+    public Point VisibleCenter()
+    {
+        var c = Session!.Doc.CropRect;
+        var center = Canvas.ToImage(_scroll.TranslatePoint(new Point(_scroll.ViewportWidth / 2, _scroll.ViewportHeight / 2), Canvas));
+        return new Point(Math.Clamp(center.X, c.X, c.X + c.Width), Math.Clamp(center.Y, c.Y, c.Y + c.Height));
+    }
+
     private void ClickOutside()
     {
         if (Session == null) return;

@@ -77,7 +77,7 @@ public static class DocumentRenderer
             case ShapeKind.Cursor:
                 CursorArt.Draw(dc, s.Cursor, new Point(s.X1, s.Y1), CursorSize(s));
                 break;
-            // Redaction は画像側に焼き込み済み
+            // Redaction と Image は画像側に焼き込み済み
         }
     }
 

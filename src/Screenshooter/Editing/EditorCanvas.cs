@@ -184,9 +184,9 @@ public sealed class EditorCanvas : FrameworkElement
     {
         double tol = 5 / ViewScaleX;
         var shapes = _session!.Doc.Shapes;
-        // モザイク等は常に下に描かれるので、当たり判定も後回しにする
-        var order = shapes.Where(s => s.Kind != ShapeKind.Redaction).Reverse()
-            .Concat(shapes.Where(s => s.Kind == ShapeKind.Redaction).Reverse()).ToList();
+        // 描かれる順は、貼り付けた画像、モザイク等、そのほかの図形。手前から探す
+        var order = shapes.AsEnumerable().Reverse()
+            .OrderBy(s => s.Kind switch { ShapeKind.Image => 2, ShapeKind.Redaction => 1, _ => 0 }).ToList();
         return order.Find(s => DocumentRenderer.HitTest(s, p, tol, true))
                ?? order.Find(s => DocumentRenderer.HitTest(s, p, tol, false));
     }
@@ -338,7 +338,17 @@ public sealed class EditorCanvas : FrameworkElement
         }
         bool left = _handle is 0 or 6 or 7, right = _handle is 2 or 3 or 4;
         bool top = _handle is 0 or 1 or 2, bottom = _handle is 4 or 5 or 6;
-        if (shift && (left || right) && (top || bottom))
+        if (s.Kind == ShapeKind.Image)
+        {
+            // 角では縦横比を保ち、辺では伸び縮みさせる。裏返らないよう、反対側は越えない
+            double w = Math.Max(1, before.X2 - before.X1), h = Math.Max(1, before.Y2 - before.Y1);
+            double sx = (left ? before.X2 - p.X : p.X - before.X1) / w, sy = (top ? before.Y2 - p.Y : p.Y - before.Y1) / h;
+            double min = 8 / Math.Min(w, h);
+            if ((left || right) && (top || bottom)) sx = sy = Math.Max(min, Math.Max(sx, sy));
+            else { sx = Math.Max(8 / w, sx); sy = Math.Max(8 / h, sy); }
+            p = new Point(left ? before.X2 - w * sx : before.X1 + w * sx, top ? before.Y2 - h * sy : before.Y1 + h * sy);
+        }
+        else if (shift && (left || right) && (top || bottom))
             p = Constrain(s.Kind, new Point(left ? before.X2 : before.X1, top ? before.Y2 : before.Y1), p);
         if (left) s.X1 = p.X;
         if (right) s.X2 = p.X;

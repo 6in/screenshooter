@@ -34,6 +34,7 @@ dotnet run --project tests/Screenshooter.Tests -- --readme-shot docs/images/edit
 | V R E A T N P M C | 選択、矩形、楕円、矢印、テキスト、連番、カーソル、モザイク、トリミング |
 | 画像の外側をクリック | 選択を解除し、選択ツールに戻る |
 | Ctrl+C / Ctrl+S | 画像をコピー / 画像として保存 |
+| Ctrl+V | クリップボードの画像を、表示中の画像の中に貼り付け |
 | Ctrl+Shift+D / Ctrl+D | 画像を複製 / 図形を複製 |
 | Ctrl+Z / Ctrl+Y | 元に戻す / やり直し |
 | Ctrl+ホイール、Ctrl+0、Ctrl+1 | 拡大縮小、全体表示、等倍 |

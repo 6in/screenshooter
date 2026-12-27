@@ -199,17 +199,20 @@
                             <TextBlock Style="{StaticResource IconText}" Text="タイマー"/>
                         </StackPanel>
                     </Button>
-                    <StackPanel x:Name="DocActions" Orientation="Horizontal">
+                    <WrapPanel x:Name="DocActions">
                         <Button x:Name="UndoButton" Style="{StaticResource Bar}" Click="Undo_Click" ToolTip="元に戻す (Ctrl+Z)"><TextBlock Style="{StaticResource Glyph}" Text="&#xE7A7;"/></Button>
                         <Button x:Name="RedoButton" Style="{StaticResource Bar}" Margin="0,0,14,0" Click="Redo_Click" ToolTip="やり直し (Ctrl+Y)"><TextBlock Style="{StaticResource Glyph}" Text="&#xE7A6;"/></Button>
                         <Button Style="{StaticResource Bar}" Click="DuplicateImage_Click" ToolTip="画像と図形を複製して、プロジェクトに追加 (Ctrl+Shift+D)"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M1,5 H11 V15 H1 Z M5,5 V1 H15 V11 H11 M6,7.5 V12.5 M3.5,10 H8.5"/><TextBlock Style="{StaticResource IconText}" Text="画像を複製"/></StackPanel></Button>
                         <Button Style="{StaticResource Bar}" Click="Copy_Click" ToolTip="画像をクリップボードにコピー (Ctrl+C)">
                             <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8C8;"/><TextBlock Style="{StaticResource IconText}" Text="コピー"/></StackPanel>
                         </Button>
+                        <Button x:Name="PasteButton" Style="{StaticResource Bar}" Click="Paste_Click" ToolTip="クリップボードの画像を、この画像の中に貼り付け (Ctrl+V)">
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE77F;"/><TextBlock Style="{StaticResource IconText}" Text="貼り付け"/></StackPanel>
+                        </Button>
                         <Button Style="{StaticResource Bar}" Click="Export_Click" ToolTip="画像として保存 (Ctrl+S)">
                             <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;"/><TextBlock Style="{StaticResource IconText}" Text="画像として保存"/></StackPanel>
                         </Button>
-                    </StackPanel>
+                    </WrapPanel>
                 </WrapPanel>
             </DockPanel>
 
@@ -322,6 +325,9 @@
                                 <TextBlock Style="{StaticResource PropLabel}" Text="大きさ"/>
                                 <Slider x:Name="CursorSizeSlider" Width="150" Minimum="16" Maximum="256" VerticalAlignment="Center" ValueChanged="CursorSize_Changed" Focusable="False"/>
                                 <TextBlock x:Name="CursorSizeText" Width="30" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                            </StackPanel>
+                            <StackPanel x:Name="PropImage" Orientation="Horizontal" Margin="0,2,12,2">
+                                <Button x:Name="ResetImageButton" Style="{StaticResource Bar}" Click="ResetImage_Click" ToolTip="貼り付けた画像を等倍に戻す"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M1,2 H15 V14 H1 Z M5,5.5 V10.5 M11,5.5 V10.5 M8,6.5 V6.7 M8,9.3 V9.5"/><TextBlock Style="{StaticResource IconText}" Text="元の大きさ"/></StackPanel></Button>
                             </StackPanel>
                             <StackPanel x:Name="PropActions" Orientation="Horizontal" Margin="0,2,0,2">
                                 <Button Style="{StaticResource Bar}" Click="ToFront_Click"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M1,1 H15 M8,15 V4.5 M3.5,9 L8,4.5 L12.5,9"/><TextBlock Style="{StaticResource IconText}" Text="最前面へ"/></StackPanel></Button>

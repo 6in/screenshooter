@@ -688,6 +688,30 @@ public partial class MainWindow : Window
         if (_current is { } s && await TryCopy(s.Render())) Status.Text = "クリップボードにコピーしました。";
     }
 
+    /// <summary>クリップボードの画像を読む処理。テストでは実際のクリップボードに触れないものに差し替える。</summary>
+    internal Func<Task<System.Windows.Media.Imaging.BitmapSource?>> ReadClipboard { get; set; } = ExportService.ReadClipboardAsync;
+
+    private async void Paste_Click(object sender, RoutedEventArgs e)
+    {
+        Editor.CommitText();
+        Editor.Canvas.AbortGesture();
+        if (_current is not { } s) return;
+        try
+        {
+            var image = await ReadClipboard();
+            if (s != _current || s.InGesture) return; // 待つ間に別の画像へ切り替えた
+            if (image == null) { Status.Text = "クリップボードに画像がありません。"; return; }
+            if (!CaptureDocument.IsValidOutputSize(image.PixelWidth, image.PixelHeight)) { Status.Text = "画像が大きすぎるため貼り付けられません。"; return; }
+            s.AddImage(image, Editor.VisibleCenter());
+            SelectTool(Tool.Select); // すぐに動かせるようにする
+            Status.Text = "画像を貼り付けました。";
+        }
+        catch (System.Runtime.InteropServices.ExternalException) { Status.Text = "貼り付けできませんでした。ほかのアプリがクリップボードを使用中です。"; }
+        catch (Exception ex) when (IsFileError(ex)) { Error($"画像を貼り付けられません。\n\n{ex.Message}"); }
+    }
+
+    private void ResetImage_Click(object sender, RoutedEventArgs e) => _current?.ResetImageSize();
+
     private async Task<bool> TryCopy(System.Windows.Media.Imaging.BitmapSource image)
     {
         try { await ExportService.CopyAsync(image); return true; }
@@ -826,12 +850,13 @@ public partial class MainWindow : Window
         bool redaction = kind == ShapeKind.Redaction;
         Show(PropRedaction, redaction);
         Show(PropStrength, redaction && v.Redaction != RedactionMode.Fill);
-        Show(PropStroke, kind is not (null or ShapeKind.Cursor) && (!redaction || v.Redaction == RedactionMode.Fill));
+        Show(PropStroke, kind is not (null or ShapeKind.Cursor or ShapeKind.Image) && (!redaction || v.Redaction == RedactionMode.Fill));
         Show(PropFill, kind is ShapeKind.Rectangle or ShapeKind.Ellipse or ShapeKind.Text);
         Show(PropWidth, kind is ShapeKind.Rectangle or ShapeKind.Ellipse or ShapeKind.Arrow);
         Show(PropFont, kind == ShapeKind.Text);
         Show(PropFontSize, kind is ShapeKind.Text or ShapeKind.Step);
         Show(PropCursor, kind == ShapeKind.Cursor);
+        Show(PropImage, kind == ShapeKind.Image);
         Show(PropActions, selected != null);
         Show(PropHint, kind == null);
         PropHint.Text = Editor.Canvas.Tool == Tool.Crop ? "残したい範囲をドラッグしてください。" : "図形をクリックすると、色や太さを変更できます。";
@@ -886,6 +911,7 @@ public partial class MainWindow : Window
             case Key.Z: s.Undo(); return true;
             case Key.Y: s.Redo(); return true;
             case Key.C: Copy_Click(this, new RoutedEventArgs()); return true;
+            case Key.V: Paste_Click(this, new RoutedEventArgs()); return true;
             case Key.S: Export_Click(this, new RoutedEventArgs()); return true;
             case Key.D: s.DuplicateSelected(); return true;
             case Key.W: if (RemoveTab(s, true)) SaveTabs(); return true;

@@ -5,20 +5,23 @@ using Screenshooter.Models;
 
 namespace Screenshooter.Services;
 
-/// <summary>白黒化とモザイク等、画素に対する処理。</summary>
+/// <summary>画像の貼り付け、白黒化、モザイク等、画素に対する処理。</summary>
 public static class ImageProcessor
 {
-    /// <summary>元画像に白黒化とモザイク等を焼き込み、トリミングした画像を作る。</summary>
+    /// <summary>元画像に貼り付けた画像を重ね、白黒化とモザイク等を焼き込み、トリミングした画像を作る。</summary>
     public static BitmapSource BuildBase(BitmapSource source, CaptureDocument doc)
     {
         int w = source.PixelWidth, h = source.PixelHeight, stride = w * 4;
         var redactions = doc.Shapes.Where(s => s.Kind == ShapeKind.Redaction).ToList();
+        var images = doc.Shapes.Where(s => s.Kind == ShapeKind.Image).ToList();
         BitmapSource result = source;
 
-        if (doc.Gray != GrayMode.None || redactions.Count > 0)
+        if (doc.Gray != GrayMode.None || redactions.Count > 0 || images.Count > 0)
         {
             var px = new byte[stride * h];
             ToBgr32(source).CopyPixels(px, stride, 0);
+            // モザイク等で隠せるよう、貼り付けた画像を先に重ねる
+            foreach (var s in images) Paste(px, w, h, s, s.ImageFile == null ? null : doc.ImageSource?.Invoke(s.ImageFile));
             if (doc.Gray != GrayMode.None) ToGray(px);
             foreach (var r in redactions) Redact(px, w, h, r, doc.Gray == GrayMode.All);
             result = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, stride);
@@ -33,6 +36,38 @@ public static class ImageProcessor
         source.Format == PixelFormats.Bgr32 ? source : new FormatConvertedBitmap(source, PixelFormats.Bgr32, null, 0);
 
     public static byte Luminance(byte r, byte g, byte b) => (byte)((r * 299 + g * 587 + b * 114 + 500) / 1000);
+
+    private static void Paste(byte[] px, int w, int h, ShapeItem s, BitmapSource? image)
+    {
+        // 等倍のときにぼやけないよう、画素の境目に合わせる
+        double left = Math.Round(s.Box.X), top = Math.Round(s.Box.Y), width = Math.Round(s.Box.Width), height = Math.Round(s.Box.Height);
+        int x0 = (int)Math.Clamp(left, 0, w), x1 = (int)Math.Clamp(left + width, 0, w);
+        int y0 = (int)Math.Clamp(top, 0, h), y1 = (int)Math.Clamp(top + height, 0, h);
+        if (x1 <= x0 || y1 <= y0) return;
+
+        var visual = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
+        using (var dc = visual.RenderOpen())
+        {
+            var box = new Rect(left - x0, top - y0, width, height);
+            if (image != null) dc.DrawImage(image, box);
+            else dc.DrawRectangle(Brushes.Silver, null, box); // ファイルを読み込めない
+        }
+        int rw = x1 - x0, rh = y1 - y0;
+        var part = new RenderTargetBitmap(rw, rh, 96, 96, PixelFormats.Pbgra32);
+        part.Render(visual);
+        var over = new byte[rw * rh * 4];
+        part.CopyPixels(over, rw * 4, 0);
+
+        Parallel.For(0, rh, y =>
+        {
+            for (int x = 0; x < rw; x++)
+            {
+                int from = (y * rw + x) * 4, to = ((y + y0) * w + x + x0) * 4, rest = 255 - over[from + 3];
+                for (int ch = 0; ch < 3; ch++) px[to + ch] = (byte)Math.Min(255, over[from + ch] + (px[to + ch] * rest + 127) / 255);
+            }
+        });
+    }
 
     private static void ToGray(byte[] px)
     {
@@ -129,8 +164,8 @@ public sealed class BaseImageCache(BitmapSource source)
     public BitmapSource Get(CaptureDocument doc)
     {
         var key = $"{doc.Gray}|{doc.CropRect}|" + string.Join(";", doc.Shapes
-            .Where(s => s.Kind == ShapeKind.Redaction)
-            .Select(s => FormattableString.Invariant($"{s.X1},{s.Y1},{s.X2},{s.Y2},{s.Redaction},{s.Strength},{s.Stroke}")));
+            .Where(s => s.Kind is ShapeKind.Redaction or ShapeKind.Image)
+            .Select(s => FormattableString.Invariant($"{s.X1},{s.Y1},{s.X2},{s.Y2},{s.Redaction},{s.Strength},{s.Stroke},{s.Kind},{s.ImageFile}")));
         if (_image == null || key != _key)
         {
             _image = ImageProcessor.BuildBase(source, doc);

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Windows;
 using System.Windows.Media.Imaging;
 using Screenshooter.Models;
 using Screenshooter.Services;
@@ -13,6 +14,7 @@ public sealed class EditorSession : INotifyPropertyChanged
     private readonly ProjectStore _store;
     private readonly List<string> _undo = [];
     private readonly List<string> _redo = [];
+    private readonly Dictionary<string, BitmapSource?> _images = [];
     private BaseImageCache? _cache;
     private ShapeItem? _selected;
     private string? _gestureStart;
@@ -50,6 +52,8 @@ public sealed class EditorSession : INotifyPropertyChanged
         _store = store;
         Entry = entry;
         Doc = store.LoadDocument(entry);
+        Doc.ImageSource = PastedImage;
+        store.RemoveUnusedImages(entry, Doc);
     }
 
     /// <summary>元画像は、タブを最初に表示するときに読み込む。</summary>
@@ -136,6 +140,7 @@ public sealed class EditorSession : INotifyPropertyChanged
         var title = Doc.Title; // タブ名の変更は取り消しの対象にしない
         Doc = CaptureDocument.FromJson(json);
         Doc.Title = title;
+        Doc.ImageSource = PastedImage;
         _selected = Doc.Shapes.Find(s => s.Id == id);
         SelectionChanged?.Invoke();
     }
@@ -159,6 +164,31 @@ public sealed class EditorSession : INotifyPropertyChanged
     {
         Edit(() => Doc.Shapes.Add(s));
         Selected = s;
+    }
+
+    private BitmapSource? PastedImage(string name)
+    {
+        if (!_images.TryGetValue(name, out var image)) _images[name] = image = _store.LoadPastedImage(Entry, name);
+        return image;
+    }
+
+    /// <summary>画像を、中心を合わせて貼り付ける。大きすぎる場合は、表示範囲に収まるよう縮める。</summary>
+    public void AddImage(BitmapSource image, Point center)
+    {
+        if (InGesture) return;
+        var name = _store.SavePastedImage(Entry, image);
+        _images[name] = image;
+        double k = Math.Min(1, 0.8 * Math.Min((double)Doc.CropRect.Width / image.PixelWidth, (double)Doc.CropRect.Height / image.PixelHeight));
+        double w = Math.Max(1, Math.Round(image.PixelWidth * k)), h = Math.Max(1, Math.Round(image.PixelHeight * k));
+        double x = Math.Round(center.X - w / 2), y = Math.Round(center.Y - h / 2);
+        AddShape(new ShapeItem { Kind = ShapeKind.Image, ImageFile = name, X1 = x, Y1 = y, X2 = x + w, Y2 = y + h });
+    }
+
+    /// <summary>選択中の貼り付け画像を、左上の位置を変えずに等倍へ戻す。</summary>
+    public void ResetImageSize()
+    {
+        if (_selected is not { Kind: ShapeKind.Image, ImageFile: { } name } s || PastedImage(name) is not { } image) return;
+        Edit(() => { s.X2 = s.X1 + image.PixelWidth; s.Y2 = s.Y1 + image.PixelHeight; });
     }
 
     public void DeleteSelected()

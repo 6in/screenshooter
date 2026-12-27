@@ -45,6 +45,7 @@ internal static class Program
             Test("ホットキーの解析", Hotkeys);
             Test("Win+Shift+S を Windows より先に受け取る", WinHotkey);
             Test("画像と図形の複製", DuplicateImage);
+            Test("画像の貼り付け", PasteImage);
             Test("編集画面の操作と表示", UiTest.Run);
         }
         finally { Directory.Delete(_temp, true); }
@@ -372,6 +373,73 @@ internal static class Program
         t.Edit(() => t.Doc.Shapes.Clear());
         t.Save();
         Check(store.LoadDocument(e).Shapes.Count == 1, "複製の編集が元に影響した");
+    }
+
+    private static void PasteImage()
+    {
+        var store = NewStore();
+        var e = store.CreateCapture(store.LoadProjects()[0], Solid(Colors.White));
+        var s = new EditorSession(store, e);
+        string[] Files() => Directory.GetFiles(e.Folder, "image-*.png");
+        var small = Noise(60, 40);
+        var expected = Px(small);
+        byte[] Part(BitmapSource image, int x, int y) => Px(new CroppedBitmap(image, new Int32Rect(x, y, 60, 40)));
+
+        s.AddImage(small, new Point(100, 60));
+        Check(s.Selected is { X1: 70, Y1: 40, X2: 130, Y2: 80 } && Files().Length == 1, "中央に等倍で貼り付かない");
+        Check(SameRgb(Part(s.Render(), 70, 40), expected) && At(s.Render(), 69, 60) == Colors.White, "貼り付けた画素が違う");
+        s.Undo();
+        Check(At(s.Render(), 100, 60) == Colors.White, "元に戻せない");
+        s.Redo();
+        Check(SameRgb(Part(s.Render(), 70, 40), expected), "やり直せない");
+
+        // モザイク等は、図形の順番に関係なく貼り付けた画像も隠す
+        foreach (var mode in Enum.GetValues<RedactionMode>())
+        {
+            var hide = Shape(ShapeKind.Redaction, 60, 30, 140, 90);
+            hide.Redaction = mode;
+            s.Edit(() => s.Doc.Shapes.Insert(0, hide));
+            var px = Part(s.Render(), 70, 40);
+            int same = Enumerable.Range(0, 60 * 40).Count(i => px[i * 4] == expected[i * 4] && px[i * 4 + 1] == expected[i * 4 + 1] && px[i * 4 + 2] == expected[i * 4 + 2]);
+            Check(same < 5, $"{mode}: 貼り付けた画像の画素が {same} 個残っている");
+            s.Undo();
+        }
+        s.Edit(() => s.Doc.Gray = GrayMode.ImageOnly);
+        var gray = At(s.Render(), 80, 50);
+        Check(gray.R == gray.G && gray.G == gray.B, "白黒にならない");
+        s.Undo();
+
+        s.Save();
+        var copy = store.DuplicateCapture(e);
+        Check(SameRgb(Part(new EditorSession(store, e).Render(), 70, 40), expected), "読み戻せない");
+        Check(SameRgb(Part(new EditorSession(store, copy).Render(), 70, 40), expected), "画像の複製に含まれない");
+
+        // 削除しても元に戻せる間は残し、次に開いたときに片付ける
+        s.Selected = s.Doc.Shapes.Single();
+        s.DeleteSelected();
+        s.Save();
+        Check(Files().Length == 1, "元に戻せるうちにファイルが消えた");
+        _ = new EditorSession(store, e);
+        Check(Files().Length == 0 && Directory.GetFiles(copy.Folder, "image-*.png").Length == 1, "不要なファイルが残るか、複製のファイルまで消えた");
+
+        s.AddImage(Noise(2000, 300), new Point(100, 60));
+        Check(s.Selected is { X1: 20, X2: 180, Y1: 48, Y2: 72 }, "大きい画像が収まらない");
+        Check(store.LoadPastedImage(e, @"..\original.png") == null && store.LoadPastedImage(e, "original.png") == null, "ほかのファイルを読めてしまう");
+
+        // クリップボードの形式。透明な部分は下が透ける
+        var clear = BitmapSource.Create(2, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 0, 0, 255, 255, 0, 0, 0, 0 }, 8);
+        var png = new MemoryStream();
+        var enc = new PngBitmapEncoder { Frames = { BitmapFrame.Create(clear) } };
+        enc.Save(png);
+        var data = new DataObject();
+        data.SetData("PNG", png, false);
+        var t = new EditorSession(store, copy);
+        t.AddImage(ExportService.ImageFrom(data)!, new Point(21, 20.5));
+        Check(At(t.Render(), 20, 20) == Colors.Red && At(t.Render(), 21, 20) == Colors.White, "透明な部分が正しくない");
+        data = new DataObject();
+        data.SetImage(small);
+        Check(SameRgb(Px(ExportService.ImageFrom(data)!), expected), "通常のビットマップを読めない");
+        Check(ExportService.ImageFrom(new DataObject("文字")) == null, "文字を画像として読んだ");
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
