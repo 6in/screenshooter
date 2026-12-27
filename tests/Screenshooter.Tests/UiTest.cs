@@ -119,10 +119,7 @@ internal static class UiTest
         d.Close();
     }
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern IntPtr LoadCursor(IntPtr instance, int id);
-
-    private static ScreenCursor Arrow(int x, int y, int size = 32) => ScreenCursor.From(LoadCursor(IntPtr.Zero, 32512), x, y, size) ?? throw new Exception("カーソルを取得できない");
+    private static ScreenCursor Arrow(int x, int y, int size = 32) => new(CursorShape.Arrow, x, y, size);
 
     /// <summary>背景色でない画素の範囲。なければ空。</summary>
     private static Int32Rect Marks(BitmapSource image, Color back)
@@ -245,8 +242,27 @@ internal static class UiTest
         if (Environment.GetEnvironmentVariable("SCREENSHOOTER_UI_SHOT") is { Length: > 0 } dir2)
         {
             ImageFiles.SavePng(ScreenSnapshot.Take(Arrow(inner.X + 15, inner.Y + 12, 64)).Crop(inner)!, Path.Combine(dir2, "cursor64.png"));
-            using var now = ScreenCursor.Current();
-            Console.WriteLine($"     現在のカーソル: {(now == null ? "なし" : $"{now.X},{now.Y}")}");
+            Console.WriteLine($"     現在のカーソル: {ScreenCursor.Current()}");
+            using var sheet = new System.Drawing.Bitmap(880, 260);
+            using (var g = System.Drawing.Graphics.FromImage(sheet))
+            {
+                g.Clear(System.Drawing.Color.LightSteelBlue);
+                foreach (var shape in Enum.GetValues<CursorShape>())
+                {
+                    new ScreenCursor(shape, 40 + 105 * (int)shape, 40, 32).Draw(g, 0, 0);
+                    new ScreenCursor(shape, 40 + 105 * (int)shape, 140, 96).Draw(g, 0, 0);
+                }
+            }
+            sheet.Save(Path.Combine(dir2, "cursors.png"));
+        }
+
+        // 種類の見分けと、どの種類も指す位置に描かれること
+        foreach (var (id, shape) in new[] { (32512, CursorShape.Arrow), (32649, CursorShape.Hand), (32513, CursorShape.Text), (32644, CursorShape.ResizeHorizontal), (32514, CursorShape.Arrow) })
+            Check(ScreenCursor.ShapeOf(ScreenCursor.LoadCursor(IntPtr.Zero, id)) == shape, $"カーソルの種類が違う: {id}");
+        foreach (var shape in Enum.GetValues<CursorShape>())
+        {
+            var m = Marks(ScreenSnapshot.Take(new ScreenCursor(shape, inner.X + 60, inner.Y + 40, 32)).Crop(inner)!, Colors.Lime);
+            Check(!m.IsEmpty && m.X <= 61 && m.X + m.Width >= 60 && m.Y <= 41 && m.Y + m.Height >= 40 && m.Width < 32 && m.Height < 32, $"{shape} の位置か大きさが違う: {m}");
         }
 
         // 一部が隠れたウィンドウ: 指しているウィンドウにだけ写る

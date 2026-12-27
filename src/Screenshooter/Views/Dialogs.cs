@@ -285,7 +285,7 @@ public sealed class SettingsDialog : DialogBase
         Body.Children.Add(_window.WithPresets());
         Body.Children.Add(Note("Win+Shift+S など Windows が使っているキーも選べます。このアプリの起動中は、Windows 側の機能の代わりに動きます。Win キーを使う場合は、キー入力を監視して判定します（記録はしません）。"));
         Body.Children.Add(_cursor);
-        Body.Children.Add(Note("キャプチャを始めた瞬間（タイマーでは撮影の瞬間）のカーソルが写ります。画像の一部になるので、後から消したり動かしたりはできません。"));
+        Body.Children.Add(Note("キャプチャを始めた瞬間（タイマーでは撮影の瞬間）のカーソルを、見やすい絵で描き込みます。画像の一部になるので、後から消したり動かしたりはできません。"));
         Body.Children.Add(_tray);
     }
 
