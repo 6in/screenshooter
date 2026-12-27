@@ -23,18 +23,18 @@ public sealed class CaptureOverlay
     private readonly List<OverlayWindow> _windows = [];
     private readonly TaskCompletionSource<CaptureResult?> _done = new();
     private bool _finished;
-    private NativeMethods.POINT? _dragStart;
+    internal NativeMethods.POINT? _dragStart;
 
     internal CaptureMode Mode { get; private set; }
-    internal NativeMethods.POINT Cursor { get; private set; }
-    internal Int32Rect Selection { get; private set; } = Int32Rect.Empty;
+    internal NativeMethods.POINT Cursor { get; set; }
+    internal Int32Rect Selection { get; set; } = Int32Rect.Empty;
     internal ScreenSnapshot Snapshot => _snap;
     internal bool Dragging => _dragStart != null;
 
     /// <summary>選んでから撮影するまでの秒数。0 ならすぐ撮影する。</summary>
     internal int DelaySeconds { get; }
 
-    private CaptureOverlay(ScreenSnapshot snap, CaptureMode mode, int delaySeconds)
+    internal CaptureOverlay(ScreenSnapshot snap, CaptureMode mode, int delaySeconds)
     {
         DelaySeconds = delaySeconds;
         _snap = snap;

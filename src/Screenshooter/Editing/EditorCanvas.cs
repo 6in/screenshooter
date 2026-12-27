@@ -13,6 +13,7 @@ public sealed class EditorCanvas : FrameworkElement
 {
     public const double Pad = 24;
     private const double HandleSize = 9;
+    private const int BendHandle = 2;
 
     private enum Gesture { None, Create, Move, Resize, Crop }
 
@@ -151,18 +152,27 @@ public sealed class EditorCanvas : FrameworkElement
             dc.DrawRectangle(null, new Pen(Brushes.White, 2), r);
             dc.DrawRectangle(null, new Pen(accent, 1) { DashStyle = DashStyles.Dash }, r);
         }
-        foreach (var p in Handles(s))
-            dc.DrawRectangle(Brushes.White, new Pen(accent, 1.5),
-                new Rect(p.X - HandleSize / 2, p.Y - HandleSize / 2, HandleSize, HandleSize));
+        var handles = Handles(s);
+        for (int i = 0; i < handles.Count; i++)
+        {
+            var p = handles[i];
+            if (s.Kind == ShapeKind.Arrow && i == BendHandle)
+                dc.DrawEllipse(Brushes.White, new Pen(accent, 1.5), p, HandleSize / 2 + 0.5, HandleSize / 2 + 0.5);
+            else
+                dc.DrawRectangle(Brushes.White, new Pen(accent, 1.5),
+                    new Rect(p.X - HandleSize / 2, p.Y - HandleSize / 2, HandleSize, HandleSize));
+        }
     }
 
-    /// <summary>サイズ変更ハンドルの表示位置。矢印は両端、箱形は左上から時計回りに8点。</summary>
+    /// <summary>サイズ変更ハンドルの表示位置。矢印は両端と曲げるための中央、箱形は左上から時計回りに8点。</summary>
     private List<Point> Handles(ShapeItem s)
     {
         switch (s.Kind)
         {
             case ShapeKind.Arrow:
-                return [ToView(new Point(s.X1, s.Y1)), ToView(new Point(s.X2, s.Y2))];
+                Point a = ToView(new Point(s.X1, s.Y1)), b = ToView(new Point(s.X2, s.Y2));
+                // 短い矢印では、つかんで動かす場所が残るように中央を省く
+                return s.IsCurved || (b - a).Length >= 60 ? [a, b, ToView(s.MidPoint)] : [a, b];
             case ShapeKind.Text:
             case ShapeKind.Step:
             case ShapeKind.Cursor:
@@ -284,6 +294,7 @@ public sealed class EditorCanvas : FrameworkElement
         s.Y1 = s.Y2 = _start.Y;
         s.Text = null;
         s.Number = 0;
+        s.Bend = s.BendShift = 0;
         return s;
     }
 
@@ -331,6 +342,15 @@ public sealed class EditorCanvas : FrameworkElement
     {
         if (s.Kind == ShapeKind.Arrow)
         {
+            if (_handle == BendHandle)
+            {
+                s.MidPoint = p;
+                if (shift) s.BendShift = 0;
+                // まっすぐに近ければ直線に戻す
+                Point from = ToView(new Point(s.X1, s.Y1)), to = ToView(new Point(s.X2, s.Y2));
+                if (Math.Abs(s.Bend) * (to - from).Length < 6) s.Bend = s.BendShift = 0;
+                return;
+            }
             var fixedPoint = _handle == 0 ? new Point(before.X2, before.Y2) : new Point(before.X1, before.Y1);
             if (shift) p = Constrain(s.Kind, fixedPoint, p);
             if (_handle == 0) { s.X1 = p.X; s.Y1 = p.Y; } else { s.X2 = p.X; s.Y2 = p.Y; }

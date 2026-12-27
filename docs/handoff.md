@@ -2,13 +2,13 @@
 
 このリポジトリの作業を引き継ぐ AI エージェントのための文書。2026-12-28、v0.1.1 公開直後の状態を記す。
 
-- 何を作るか（仕様）は [spec.md](spec.md)、使い方は [README](../README.md) にある。ここには、それらやコードを読んだだけでは分かりにくいこと（設計の理由、落とし穴、未確認の点、進め方）を書く。
+- 何を作るか（仕様）は [spec.md](spec.md)、使い方は [guide.md](guide.md) と [README](../README.md) にある。ここには、それらやコードを読んだだけでは分かりにくいこと（設計の理由、落とし穴、未確認の点、進め方）を書く。
 - この文書とコードが食い違っていたら、コードを正とし、この文書を直す。
 
 ## 1. 現在の状態
 
 - Windows 用のキャプチャ＋注釈アプリ。C# / .NET 10 / WPF（トレイアイコンと色選択だけ WinForms）。外部パッケージは使っていない。
-- 最新の公開版は [v0.1.1](https://github.com/6in/screenshooter/releases/tag/v0.1.1)。仕様書の機能はすべて実装済みで、着手中の作業や、依頼されて残っている作業はない。
+- 最新の公開版は [v0.1.1](https://github.com/6in/screenshooter/releases/tag/v0.1.1)。その後に矢印の曲線を追加した（次の版で公開する）。仕様書の機能はすべて実装済みで、着手中の作業や、依頼されて残っている作業はない。
 - テストは手元と GitHub Actions の両方で成功している。
 
 ## 2. 作業を始める
@@ -66,7 +66,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 
 ### 保存形式を変えるとき
 
-- 項目の追加は、既定値で古いデータを読めればよい。
+- 項目の追加は、既定値で古いデータを読めればよい。古い版は知らない項目を無視する（曲げた矢印は、v0.1.1 では直線で表示され、そこで編集して保存すると曲がりが消える）。
 - `ShapeKind` に種類を足すと、それを使ったデータは古い版で開けなくなる（カーソルと画像の追加では、`CurrentVersion` を 1 のままにし、リリース文で知らせた）。
 - 既存の項目の意味を変えるなら、`CurrentVersion` を上げ、古い版からの読み込みを用意する。
 - enum は名前で保存される。既存の名前を変えない。画面のコンボボックスは enum の順番に依存している。
@@ -95,7 +95,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 - 本物のクリップボードを使う確認は、利用者の内容を消さないよう GitHub Actions 上だけで行う。
 - 差し替え口: `MainWindow` の `SelectArea`、`ReadCursor`、`ReadClipboard`。マウス操作は `EditorCanvas` の `PointerDown` / `PointerMove` / `PointerUp` を直接呼ぶ。
 - 環境変数 `SCREENSHOOTER_UI_SHOT` にフォルダを指定すると、画面の画像が残る。**見た目を変えたら、必ず画像を開いて確かめる。** テストが通っても、アイコンの欠けや粗さは見つからない。
-- README の画像は `--readme-shot` で撮り直す。写っているのは架空のデータだけで、実際の画面やキャプチャは載せない。
+- README の画像は `--readme-shot`、使い方ガイドの画像は `--guide-shots`（`GuideShot.cs`）で撮り直す。画面の見た目を変えたら、両方とも撮り直す。タイマーの画像だけは、メニューと枠を絵で再現している。写っているのは架空のデータだけで、実際の画面やキャプチャは載せない。
 
 ## 7. リリース
 
@@ -143,5 +143,5 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 - 仕様の判断が必要なときは、選択肢を示して尋ねる。妥当な既定値があるものは決めて進め、結果を伝える。
 - **リポジトリは公開されている。** 個人のメールアドレス、実際の画面、利用者のファイルの内容を含めない。コミットの作成者には GitHub の noreply アドレスを使う（新しく clone したら `git config user.email` を確認する）。
 - 利用者の保存先（既定は `%USERPROFILE%\Screenshooter`）と設定（`%LOCALAPPDATA%\Screenshooter`）を、テストや検証で変更しない。
-- 機能を変えたら、テスト、`README.md`、`docs/spec.md` を同じコミットで更新する。
+- 機能を変えたら、テスト、`README.md`、`docs/guide.md`、`docs/spec.md` を同じコミットで更新する。
 - 確かめていないことは、確かめていないと伝える。

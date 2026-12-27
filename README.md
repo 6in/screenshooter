@@ -1,6 +1,6 @@
 # Screenshooter
 
-画面のキャプチャと、その場での注釈・加工ができる Windows アプリです。仕様は [docs/spec.md](docs/spec.md) を参照してください。
+画面のキャプチャと、その場での注釈・加工ができる Windows アプリです。できることは、[画像付きの使い方ガイド](docs/guide.md)にまとめています。仕様は [docs/spec.md](docs/spec.md) を参照してください。
 
 ![編集画面。左でプロジェクトと画像を選び、右で矩形・矢印・連番・モザイクなどを書き込む](docs/images/editor.png)
 
@@ -22,6 +22,7 @@ dotnet run --project src/Screenshooter                              # 実行
 dotnet run --project tests/Screenshooter.Tests                      # テスト
 dotnet publish src/Screenshooter -c Release -o publish              # publish\Screenshooter.exe を作成
 dotnet run --project tests/Screenshooter.Tests -- --readme-shot docs/images/editor.png   # 上の画像を撮り直す
+dotnet run --project tests/Screenshooter.Tests -- --guide-shots docs/images/guide         # 使い方ガイドの画像を撮り直す
 ```
 
 `--tray` を付けて起動すると、編集画面を開かずトレイに常駐します。
@@ -42,6 +43,8 @@ dotnet run --project tests/Screenshooter.Tests -- --readme-shot docs/images/edit
 「タイマー」ボタンかトレイメニューから、範囲やウィンドウを選んでから3・5・10秒後に撮影することもできます。開いたメニューなど、操作すると消える表示を撮るときに便利です。
 
 設定の「マウスカーソルを画像に含める」をオンにすると、カーソルも写ります（初期状態はオフ）。編集画面の「カーソル」ツールなら、後からいくつでも置けます。
+
+矢印は、選択すると中央に出る丸いハンドルをドラッグして曲げられます。まっすぐに近づけると直線に戻ります。
 
 キャプチャのキーは設定で変更できます。`Ctrl+Alt+S` のほか、Windows が使っている `Win+Shift+S` も選べます。
 Win キーを含む組み合わせを選んだときだけ、キー入力を監視して判定します（記録や送信はしません）。管理者権限で動くアプリが前面にある間は効きません。

@@ -70,6 +70,19 @@ internal static class UiTest
             Check(session.Doc.Shapes.Count == 2 && canvas.Tool == Tool.Redaction, "画像外から始めたドラッグで描けない");
             Pick("Arrow");
             Drag(P(400, 300), P(280, 220));
+            // 中央をドラッグすると曲がり、まっすぐに近づけると直線に戻る
+            var arrow = session.Selected!;
+            Drag(P(340, 260), P(300, 320));
+            Check(session.Doc.Shapes.Count == 3 && (arrow.MidPoint - new Point(300, 320)).Length < 1, "矢印を曲げられない: " + arrow.MidPoint);
+            Shot(w, "curved");
+            Drag(P(280, 220), P(460, 200));
+            Check(arrow.IsCurved && Math.Abs(arrow.X2 - 460) < 1, "曲げた矢印の端を動かせない");
+            session.Undo();
+            arrow = session.Selected!;
+            Drag(P(300, 320), P(341, 261));
+            Check(!arrow.IsCurved, "直線に戻らない");
+            session.Undo();
+            Check(session.Selected!.IsCurved, "曲げる操作を元に戻せない");
             Pick("Step");
             canvas.PointerDown(P(450, 100)); canvas.PointerUp(); Pump();
             Check(session.Doc.Shapes.Count == 4, "矢印か連番を描けない");

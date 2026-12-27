@@ -256,7 +256,7 @@
                             <RadioButton x:Name="ToolSelect" Style="{StaticResource ToolButton}" Content="選択" ToolTip="選択 (V)" Tag="M3,1 L13,9 L8.5,9.8 L11,14.5 L9,15.3 L6.8,10.6 L3,13.5 Z" IsChecked="True" Checked="Tool_Checked"/>
                             <RadioButton x:Name="ToolRectangle" Style="{StaticResource ToolButton}" Content="矩形" ToolTip="矩形 (R)　Shiftで正方形" Tag="M1,3 H15 V13 H1 Z" Checked="Tool_Checked"/>
                             <RadioButton x:Name="ToolEllipse" Style="{StaticResource ToolButton}" Content="楕円" ToolTip="楕円 (E)　Shiftで正円" Tag="M1,8 A7,5.5 0 1 1 15,8 A7,5.5 0 1 1 1,8 Z" Checked="Tool_Checked"/>
-                            <RadioButton x:Name="ToolArrow" Style="{StaticResource ToolButton}" Content="矢印" ToolTip="矢印 (A)　Shiftで45度刻み" Tag="M2,14 L14,2 M7,2 H14 V9" Checked="Tool_Checked"/>
+                            <RadioButton x:Name="ToolArrow" Style="{StaticResource ToolButton}" Content="矢印" ToolTip="矢印 (A)　Shiftで45度刻み。中央の丸をドラッグすると曲がる" Tag="M2,14 L14,2 M7,2 H14 V9" Checked="Tool_Checked"/>
                             <RadioButton x:Name="ToolText" Style="{StaticResource ToolButton}" Content="テキスト" ToolTip="テキスト (T)　Ctrl+Enterで確定" Tag="M2,4 V2 H14 V4 M8,2 V14 M5.5,14 H10.5" Checked="Tool_Checked"/>
                             <RadioButton x:Name="ToolStep" Style="{StaticResource ToolButton}" Content="連番" ToolTip="連番スタンプ (N)" Tag="M1,8 A7,7 0 1 1 15,8 A7,7 0 1 1 1,8 Z M6.5,6 L8.5,4.5 V11.5" Checked="Tool_Checked"/>
                             <RadioButton x:Name="ToolCursor" Style="{StaticResource ToolButton}" Content="カーソル" ToolTip="マウスカーソルの絵を置く (P)　クリックした位置を指します" Tag="M2,1 L10,8.3 L6.6,8.6 L8.4,12.6 L6.8,13.3 L5,9.4 L2,12 Z M12.5,10.5 V15.5 M10,13 H15" Checked="Tool_Checked"/>

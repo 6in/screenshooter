@@ -109,8 +109,56 @@ public static class DocumentRenderer
     private static Geometry Outline(ShapeItem s) =>
         s.Kind == ShapeKind.Ellipse ? new EllipseGeometry(s.Box) : new RectangleGeometry(s.Box);
 
+    /// <summary>矢印の軸。from から制御点を経て to までの2次曲線。</summary>
+    private static PathGeometry Curve(Point from, Point control, Point to) =>
+        new([new PathFigure(from, [new QuadraticBezierSegment(control, to, true)], false)]);
+
+    private static Point CurveControl(ShapeItem s)
+    {
+        var m = s.MidPoint;
+        return new(2 * m.X - (s.X1 + s.X2) / 2, 2 * m.Y - (s.Y1 + s.Y2) / 2);
+    }
+
+    private static Geometry CurvedArrowGeometry(ShapeItem s)
+    {
+        const int steps = 100;
+        Point a = new(s.X1, s.Y1), b = new(s.X2, s.Y2), c = CurveControl(s);
+        Point At(double t) => new((1 - t) * (1 - t) * a.X + 2 * t * (1 - t) * c.X + t * t * b.X,
+                                  (1 - t) * (1 - t) * a.Y + 2 * t * (1 - t) * c.Y + t * t * b.Y);
+        double len = 0;
+        for (int i = 0; i < steps; i++) len += (At((i + 1.0) / steps) - At((double)i / steps)).Length;
+        if (len < 0.5) return Geometry.Empty;
+        double head = Math.Min(len, Math.Max(12, s.StrokeWidth * 4)), half = head * 0.5;
+
+        // 先端の三角の付け根を曲線の上に置き、三角の向きを曲線に合わせる
+        double reach = head * 0.85, near = 1, far = 1;
+        while (far > 0 && (b - At(far)).Length < reach) { near = far; far = Math.Max(0, far - 1.0 / steps); }
+        for (int i = 0; i < 20; i++)
+        {
+            double mid = (near + far) / 2;
+            if ((b - At(mid)).Length < reach) near = mid; else far = mid;
+        }
+        var neck = At(far);
+        var v = b - neck;
+        if (v.Length < 0.01) return Geometry.Empty;
+        v.Normalize();
+        var n = new Vector(-v.Y, v.X);
+
+        var tip = new StreamGeometry();
+        using (var ctx = tip.Open())
+        {
+            ctx.BeginFigure(b, true, true);
+            ctx.PolyLineTo([b - v * head + n * half, neck, b - v * head - n * half], true, false);
+        }
+        // 半透明の色でも重なりが濃くならないよう、1つの形にまとめる
+        var shaft = Curve(a, a + (c - a) * far, neck)
+            .GetWidenedPathGeometry(new Pen(Brushes.Black, Math.Min(s.StrokeWidth, head)) { LineJoin = PenLineJoin.Round }, 0.05, ToleranceType.Absolute);
+        return Geometry.Combine(shaft, tip, GeometryCombineMode.Union, null, 0.05, ToleranceType.Absolute);
+    }
+
     private static Geometry ArrowGeometry(ShapeItem s)
     {
+        if (s.IsCurved) return CurvedArrowGeometry(s);
         Point a = new(s.X1, s.Y1), b = new(s.X2, s.Y2);
         var v = b - a;
         double len = v.Length;
@@ -146,7 +194,7 @@ public static class DocumentRenderer
                 if ((s.Fill != null || !strict) && g.FillContains(p)) return true;
                 return g.StrokeContains(new Pen(Brushes.Black, s.StrokeWidth + tolerance * 2), p);
             case ShapeKind.Arrow:
-                var line = new LineGeometry(new Point(s.X1, s.Y1), new Point(s.X2, s.Y2));
+                var line = Curve(new Point(s.X1, s.Y1), CurveControl(s), new Point(s.X2, s.Y2));
                 return line.StrokeContains(new Pen(Brushes.Black, s.StrokeWidth + tolerance * 2), p)
                        || ArrowGeometry(s).FillContains(p);
             case ShapeKind.Step:

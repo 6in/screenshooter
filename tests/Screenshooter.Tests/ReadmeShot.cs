@@ -50,12 +50,8 @@ internal static class ReadmeShot
             session.Selected = session.Doc.Shapes.Find(s => s.Kind == ShapeKind.Rectangle);
             UiTest.Pump();
 
-            const double scale = 1.5;
-            var content = (FrameworkElement)w.Content;
-            var rtb = new RenderTargetBitmap((int)(content.ActualWidth * scale), (int)(content.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
-            rtb.Render(content);
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-            ImageFiles.SavePng(rtb, path);
+            ImageFiles.SavePng(Capture((FrameworkElement)w.Content, 1.5), path);
         }
         finally
         {
@@ -64,7 +60,14 @@ internal static class ReadmeShot
         }
     }
 
-    private static void Add(ProjectStore store, Project project, string title, BitmapSource image, Action<CaptureDocument> edit)
+    internal static BitmapSource Capture(FrameworkElement content, double scale)
+    {
+        var rtb = new RenderTargetBitmap((int)(content.ActualWidth * scale), (int)(content.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        rtb.Render(content);
+        return rtb;
+    }
+
+    internal static void Add(ProjectStore store, Project project, string title, BitmapSource image, Action<CaptureDocument> edit)
     {
         var s = new EditorSession(store, store.CreateCapture(project, image, title));
         s.Edit(() => edit(s.Doc));
@@ -74,7 +77,7 @@ internal static class ReadmeShot
     }
 
     /// <summary>入力欄が3つ並ぶ、架空の管理画面。</summary>
-    private static BitmapSource Sample(string heading, params string[] fields)
+    internal static BitmapSource Sample(string heading, params string[] fields)
     {
         static Brush B(string c) => (Brush)new BrushConverter().ConvertFromString(c)!;
         var visual = new DrawingVisual();

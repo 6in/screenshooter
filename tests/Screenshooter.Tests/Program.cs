@@ -27,6 +27,11 @@ internal static class Program
                 ReadmeShot.Save(shot, _temp);
                 return 0;
             }
+            if (args is ["--guide-shots", var folder])
+            {
+                GuideShot.Save(folder, _temp);
+                return 0;
+            }
             Test("無編集の出力は元画像と画素が一致する", UneditedIsIdentical);
             Test("プロジェクト配下に画像フォルダができる", FolderLayout);
             Test("プロジェクト名の検証", ProjectNames);
@@ -34,6 +39,7 @@ internal static class Program
             Test("図形を保存して読み戻せる", RoundTrip);
             Test("壊れたJSONや新しい版は開かない", RejectsBadDocuments);
             Test("矩形・矢印・テキスト・連番が描かれる", ShapesAreDrawn);
+            Test("曲がった矢印", CurvedArrow);
             Test("白黒化の3モード", GrayModes);
             Test("モザイク・ぼかし・塗りつぶしで元の画素が残らない", Redactions);
             Test("縮小してもモザイクの下が透けない", RedactionSurvivesResize);
@@ -180,7 +186,9 @@ internal static class Program
         var text = Shape(ShapeKind.Text, 10, 10, 10, 10);
         text.Text = "日本語\n2行目";
         s.AddShape(text);
-        s.AddShape(Shape(ShapeKind.Arrow, 5, 5, 90, 90));
+        var arrow = Shape(ShapeKind.Arrow, 5, 5, 90, 90);
+        arrow.MidPoint = new Point(70, 30);
+        s.AddShape(arrow);
         var cursor = Shape(ShapeKind.Cursor, 40, 40, 40, 40);
         (cursor.Cursor, cursor.CursorSize) = (CursorShape.Hand, 48);
         s.AddShape(cursor);
@@ -191,6 +199,7 @@ internal static class Program
         var d = store.LoadDocument(e);
         Check(d.ToJson() == s.Doc.ToJson(), "読み戻した内容が違う");
         Check(d.Shapes[0].Text == "日本語\n2行目", "文字が違う");
+        Check((d.Shapes[1].MidPoint - new Point(70, 30)).Length < 0.001, "矢印の曲がりが違う");
         Check(d.Shapes[2] is { Kind: ShapeKind.Cursor, Cursor: CursorShape.Hand, CursorSize: 48 }, "カーソルが違う");
         Check(File.Exists(e.ThumbnailPath), "サムネイルがない");
         Check(before.SequenceEqual(File.ReadAllBytes(e.OriginalPath)), "元画像が変わった");
@@ -221,6 +230,53 @@ internal static class Program
         c.CursorSize = 64;
         r = Render(red, Doc(red, c));
         Check(At(r, 106, 80) == Colors.White && Near(At(r, 96, 60), Red) && Near(At(r, 110, 60), Red), "カーソル");
+    }
+
+    private static void CurvedArrow()
+    {
+        var src = Solid(Colors.White);
+        var s = Shape(ShapeKind.Arrow, 20, 90, 180, 90);
+        s.StrokeWidth = 6;
+        s.MidPoint = new Point(100, 30);
+        var r = Render(src, Doc(src, s));
+        Check(Near(At(r, 100, 30), Red) && At(r, 100, 90) == Colors.White, "指定した点を通らない");
+        // 先端は曲線に沿って右下を向く
+        Check(Near(At(r, 175, 84), Red) && At(r, 165, 90) == Colors.White, "先端の向きが違う");
+        Check(DocumentRenderer.HitTest(s, new Point(100, 32), 2, true) && !DocumentRenderer.HitTest(s, new Point(100, 90), 2, true), "当たり判定が曲線に沿わない");
+
+        // 端を動かすと、同じ形のまま向きと大きさが変わる
+        (s.X1, s.Y1, s.X2, s.Y2) = (50, 10, 50, 90);
+        Check((s.MidPoint - new Point(80, 50)).Length < 0.001, "形が保たれない: " + s.MidPoint);
+        s.Offset(5, 7);
+        Check((s.MidPoint - new Point(85, 57)).Length < 0.001, "移動で形が変わる");
+
+        // 半透明でも、軸と先端の重なりが濃くならない
+        s = Shape(ShapeKind.Arrow, 20, 90, 180, 90);
+        (s.StrokeWidth, s.Stroke, s.MidPoint) = (6, "#80000000", new Point(100, 30));
+        Check(Px(Render(src, Doc(src, s))).Where((_, i) => i % 4 != 3).Min() >= 125, "重なりが濃い");
+
+        // 極端な形でも描ける
+        foreach (var (x, y) in new[] { (100.0, 90.5), (5000, 90), (-300, 90), (100, -4000), (180, 90), (20, 90) })
+        {
+            s.MidPoint = new Point(x, y);
+            _ = Render(src, Doc(src, s));
+        }
+        s = Shape(ShapeKind.Arrow, 50, 50, 50, 50);
+        s.MidPoint = new Point(90, 90);
+        Check(SameRgb(Px(Render(src, Doc(src, s))), Px(src)), "長さのない矢印");
+
+        if (Environment.GetEnvironmentVariable("SCREENSHOOTER_UI_SHOT") is not { Length: > 0 } dir) return;
+        Directory.CreateDirectory(dir);
+        var sheet = Doc(Solid(Colors.White, 1000, 560));
+        double[] bends = [0, 0.03, 0.15, 0.4, 0.9, -0.3];
+        for (int i = 0; i < bends.Length; i++)
+        {
+            double x = 40 + 160 * i;
+            sheet.Shapes.Add(new() { Kind = ShapeKind.Arrow, X1 = x, Y1 = 180, X2 = x + 110, Y2 = 130, StrokeWidth = 4, Bend = bends[i] });
+            sheet.Shapes.Add(new() { Kind = ShapeKind.Arrow, X1 = x, Y1 = 350, X2 = x + 110, Y2 = 350, StrokeWidth = 12, Bend = bends[i], Stroke = "#801E88E5" });
+            sheet.Shapes.Add(new() { Kind = ShapeKind.Arrow, X1 = x, Y1 = 500, X2 = x + 110, Y2 = 500, StrokeWidth = 6, Bend = bends[i], BendShift = 0.3 });
+        }
+        ImageFiles.SavePng(Render(Solid(Colors.White, 1000, 560), sheet), Path.Combine(dir, "arrows.png"));
     }
 
     private static void GrayModes()

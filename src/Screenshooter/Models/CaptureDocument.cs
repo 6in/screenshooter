@@ -26,6 +26,12 @@ public sealed class ShapeItem
     public double X2 { get; set; }
     public double Y2 { get; set; }
 
+    // 矢印の曲がり。両端の中点から曲線の中央までのずれを、矢印の長さに対する比率で持つ（両端を動かしても形が変わらない）
+    /// <summary>進行方向に直角なずれ。0 はまっすぐ。</summary>
+    public double Bend { get; set; }
+    /// <summary>進行方向のずれ。</summary>
+    public double BendShift { get; set; }
+
     public string Stroke { get; set; } = "#FFE53935";
     /// <summary>塗り。null は塗りなし。テキストでは背景色。</summary>
     public string? Fill { get; set; }
@@ -51,6 +57,28 @@ public sealed class ShapeItem
 
     [JsonIgnore]
     public Rect Box => new(new Point(X1, Y1), new Point(X2, Y2));
+
+    [JsonIgnore]
+    public bool IsCurved => Kind == ShapeKind.Arrow && (Bend != 0 || BendShift != 0);
+
+    /// <summary>矢印の線の中央。動かすと、曲線がその点を通る。</summary>
+    [JsonIgnore]
+    public Point MidPoint
+    {
+        get
+        {
+            double dx = X2 - X1, dy = Y2 - Y1;
+            return new((X1 + X2) / 2 + dx * BendShift - dy * Bend, (Y1 + Y2) / 2 + dy * BendShift + dx * Bend);
+        }
+        set
+        {
+            double dx = X2 - X1, dy = Y2 - Y1, square = dx * dx + dy * dy;
+            if (square < 1) return;
+            double mx = value.X - (X1 + X2) / 2, my = value.Y - (Y1 + Y2) / 2;
+            BendShift = (mx * dx + my * dy) / square;
+            Bend = (my * dx - mx * dy) / square;
+        }
+    }
 
     public ShapeItem Clone(bool newId = false)
     {
