@@ -157,7 +157,33 @@ public sealed class ResizeDialog : DialogBase
 /// <summary>ホットキーをそのまま押して入力する欄。</summary>
 public sealed class HotkeyBox : TextBox
 {
+    private KeyboardHook? _hook;
+
+    private static readonly string[] Presets =
+        ["PrintScreen", "Ctrl+PrintScreen", "Win+Shift+S", "Ctrl+Alt+S", "Ctrl+Alt+W", "Ctrl+Shift+1", "Ctrl+Shift+2"];
+
     public Hotkey? Value { get; private set; }
+
+    /// <summary>この欄と、よく使うキーを一覧から選ぶボタンを横に並べる。</summary>
+    public DockPanel WithPresets()
+    {
+        var menu = new ContextMenu();
+        foreach (var p in Presets)
+        {
+            var item = new MenuItem { Header = p };
+            item.Click += (_, _) => { if (Hotkey.TryParse(p, out var h)) Set(h); };
+            menu.Items.Add(item);
+        }
+        var button = new Button { Content = "候補から選ぶ", Margin = new Thickness(8, 0, 0, 0), ContextMenu = menu };
+        button.Click += (_, _) =>
+        {
+            menu.PlacementTarget = button;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            menu.IsOpen = true;
+        };
+        DockPanel.SetDock(button, Dock.Right);
+        return new DockPanel { Children = { button, this } };
+    }
 
     public HotkeyBox(string initial)
     {
@@ -166,6 +192,31 @@ public sealed class HotkeyBox : TextBox
         IsReadOnlyCaretVisible = false;
         InputMethod.SetIsInputMethodEnabled(this, false);
         if (Hotkey.TryParse(initial, out var h)) Set(h);
+        Unloaded += (_, _) => StopHook();
+    }
+
+    // Win キーの組み合わせは Windows が先に処理してしまうので、この欄を選んでいる間だけ横取りする
+    protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
+    {
+        base.OnGotKeyboardFocus(e);
+        _hook ??= new KeyboardHook(h =>
+        {
+            if (!h.NeedsHook || !h.IsUsable) return false;
+            Dispatcher.BeginInvoke(() => Set(h));
+            return true;
+        });
+    }
+
+    protected override void OnLostKeyboardFocus(KeyboardFocusChangedEventArgs e)
+    {
+        base.OnLostKeyboardFocus(e);
+        StopHook();
+    }
+
+    private void StopHook()
+    {
+        _hook?.Dispose();
+        _hook = null;
     }
 
     private void Set(Hotkey h)
@@ -179,7 +230,7 @@ public sealed class HotkeyBox : TextBox
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key is Key.Tab or Key.Escape or Key.Enter) { base.OnPreviewKeyDown(e); return; }
         e.Handled = true;
-        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) return;
+        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin or Key.None or Key.ImeProcessed or Key.DeadCharProcessed) return;
         Set(new Hotkey(Keyboard.Modifiers, key));
     }
 
@@ -227,9 +278,10 @@ public sealed class SettingsDialog : DialogBase
         Body.Children.Add(row);
         Body.Children.Add(Note("変更しても、今の保存先にあるプロジェクトは移動しません。OneDrive などの同期フォルダを選ぶと、モザイクで隠す前の元画像も同期されます。"));
         Body.Children.Add(Label("矩形キャプチャのホットキー（欄を選んでキーを押す）", 18));
-        Body.Children.Add(_region);
+        Body.Children.Add(_region.WithPresets());
         Body.Children.Add(Label("ウィンドウキャプチャのホットキー", 12));
-        Body.Children.Add(_window);
+        Body.Children.Add(_window.WithPresets());
+        Body.Children.Add(Note("Win+Shift+S など Windows が使っているキーも選べます。このアプリの起動中は、Windows 側の機能の代わりに動きます。Win キーを使う場合は、キー入力を監視して判定します（記録はしません）。"));
         Body.Children.Add(_tray);
     }
 

@@ -38,6 +38,9 @@ dotnet run --project tests/Screenshooter.Tests -- --readme-shot docs/images/edit
 | Ctrl+Z / Ctrl+Y | 元に戻す / やり直し |
 | Ctrl+ホイール、Ctrl+0、Ctrl+1 | 拡大縮小、全体表示、等倍 |
 
+キャプチャのキーは設定で変更できます。`Ctrl+Alt+S` のほか、Windows が使っている `Win+Shift+S` も選べます。
+Win キーを含む組み合わせを選んだときだけ、キー入力を監視して判定します（記録や送信はしません）。管理者権限で動くアプリが前面にある間は効きません。
+
 ## リリース
 
 `v0.1.0` のようなタグを送ると、GitHub Actions がテスト、セットアップ EXE の作成、インストールの検証を行い、Releases に公開します。

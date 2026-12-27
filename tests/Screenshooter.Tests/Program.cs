@@ -43,6 +43,7 @@ internal static class Program
             Test("Undo / Redo", UndoRedo);
             Test("PNG / JPEG の保存", Export);
             Test("ホットキーの解析", Hotkeys);
+            Test("Win+Shift+S を Windows より先に受け取る", WinHotkey);
             Test("画像と図形の複製", DuplicateImage);
             Test("編集画面の操作と表示", UiTest.Run);
         }
@@ -364,10 +365,44 @@ internal static class Program
         Check(store.LoadDocument(e).Shapes.Count == 1, "複製の編集が元に影響した");
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    internal static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+    /// <summary>実際にキーを送る。後ろに置いた監視役に届かなければ、Windows にも渡っていない。</summary>
+    private static void WinHotkey()
+    {
+        Hotkey.TryParse("Win+Shift+S", out var hotkey);
+        int fired = 0, leaked = 0;
+        // 後から付けたフックほど先に呼ばれる。漏れた場合もここで止め、Snipping Tool は開かせない
+        using var probe = new KeyboardHook(h => { if (h != hotkey) return false; Interlocked.Increment(ref leaked); return true; });
+        Check(probe.IsActive, "フックを設定できない");
+        using var service = new HotkeyService();
+
+        void Press()
+        {
+            byte[] keys = [0x5B, 0xA0, 0x53];
+            foreach (var k in keys) keybd_event(k, 0, 0, UIntPtr.Zero);
+            keybd_event(0x53, 0, 0, UIntPtr.Zero); // 押しっぱなしの繰り返し
+            foreach (var k in keys.Reverse()) keybd_event(k, 0, 2, UIntPtr.Zero);
+            var until = DateTime.UtcNow.AddMilliseconds(500);
+            while (DateTime.UtcNow < until) { UiTest.Pump(); Thread.Sleep(10); }
+        }
+
+        Check(service.Register(1, hotkey, () => fired++), "登録できない");
+        Press();
+        Check(fired == 1, $"{fired} 回動いた（1回のはず）");
+        Check(leaked == 0, "Windows 側にもキーが渡った");
+        service.Clear();
+        Press();
+        Check(fired == 1 && leaked == 1, "解除後も横取りしている");
+    }
+
     private static void Hotkeys()
     {
-        foreach (var t in new[] { "PrintScreen", "Ctrl+PrintScreen", "Ctrl+Shift+1", "Alt+F9" })
+        foreach (var t in new[] { "PrintScreen", "Ctrl+PrintScreen", "Ctrl+Shift+1", "Alt+F9", "Win+Shift+S", "Ctrl+Alt+S" })
             Check(Hotkey.TryParse(t, out var h) && h.ToString() == t, t);
+        Check(Hotkey.TryParse("Win+Shift+S", out var win) && win.IsUsable && win.NeedsHook, "Win+Shift+S が使えない");
+        Check(Hotkey.TryParse("Win+L", out var l) && !l.IsUsable, "Win+L が使えてしまう");
         Check(Hotkey.TryParse("A", out var a) && !a.IsUsable, "文字だけのキーが使えてしまう");
         Check(!Hotkey.TryParse("Ctrl+", out _) && !Hotkey.TryParse("", out _), "不正な文字列");
         Check(new Hotkey(ModifierKeys.None, Key.Snapshot).IsUsable, "PrintScreen");

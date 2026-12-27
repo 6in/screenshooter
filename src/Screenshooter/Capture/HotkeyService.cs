@@ -1,5 +1,6 @@
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace Screenshooter.Capture;
@@ -9,10 +10,10 @@ public readonly record struct Hotkey(ModifierKeys Modifiers, Key Key)
     public override string ToString()
     {
         var parts = new List<string>();
+        if (Modifiers.HasFlag(ModifierKeys.Windows)) parts.Add("Win");
         if (Modifiers.HasFlag(ModifierKeys.Control)) parts.Add("Ctrl");
         if (Modifiers.HasFlag(ModifierKeys.Shift)) parts.Add("Shift");
         if (Modifiers.HasFlag(ModifierKeys.Alt)) parts.Add("Alt");
-        if (Modifiers.HasFlag(ModifierKeys.Windows)) parts.Add("Win");
         parts.Add(Key switch
         {
             Key.Snapshot => "PrintScreen",
@@ -49,10 +50,14 @@ public readonly record struct Hotkey(ModifierKeys Modifiers, Key Key)
         return true;
     }
 
-    /// <summary>通常の入力を奪わないか（文字キー単独などは不可）。</summary>
+    /// <summary>通常の入力を奪わないか（文字キー単独などは不可）。Win+L は Windows が必ず処理するので使えない。</summary>
     public bool IsUsable =>
-        Key is Key.Snapshot or (>= Key.F1 and <= Key.F24)
-        || (Modifiers & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) != 0;
+        this != new Hotkey(ModifierKeys.Windows, Key.L) &&
+        (Key is Key.Snapshot or (>= Key.F1 and <= Key.F24)
+        || (Modifiers & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) != 0);
+
+    /// <summary>Win キーの組み合わせは Windows が使用中のことが多く、通常の登録ではなくフックで受け取る。</summary>
+    public bool NeedsHook => Modifiers.HasFlag(ModifierKeys.Windows);
 }
 
 /// <summary>アプリが前面になくても効くホットキー。</summary>
@@ -60,6 +65,9 @@ public sealed class HotkeyService : IDisposable
 {
     private readonly HwndSource _source;
     private readonly Dictionary<int, Action> _actions = [];
+    private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+    private volatile Dictionary<Hotkey, Action> _hooked = [];
+    private KeyboardHook? _hook;
 
     public HotkeyService()
     {
@@ -69,6 +77,13 @@ public sealed class HotkeyService : IDisposable
 
     public bool Register(int id, Hotkey hotkey, Action action)
     {
+        if (hotkey.NeedsHook)
+        {
+            _hooked = new Dictionary<Hotkey, Action>(_hooked) { [hotkey] = action };
+            _hook ??= new KeyboardHook(OnHooked);
+            return _hook.IsActive;
+        }
+
         const uint noRepeat = 0x4000; // 修飾キーの値は ModifierKeys と Win32 で同じ
         if (!NativeMethods.RegisterHotKey(_source.Handle, id, (uint)hotkey.Modifiers | noRepeat, (uint)KeyInterop.VirtualKeyFromKey(hotkey.Key)))
             return false;
@@ -80,6 +95,16 @@ public sealed class HotkeyService : IDisposable
     {
         foreach (var id in _actions.Keys) NativeMethods.UnregisterHotKey(_source.Handle, id);
         _actions.Clear();
+        _hook?.Dispose();
+        _hook = null;
+        _hooked = [];
+    }
+
+    private bool OnHooked(Hotkey pressed)
+    {
+        if (!_hooked.TryGetValue(pressed, out var action)) return false;
+        _dispatcher.BeginInvoke(action);
+        return true;
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)

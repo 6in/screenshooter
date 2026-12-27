@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -77,6 +78,7 @@ internal static class UiTest
             Check(view.Session != session && view.Session!.Doc.Shapes.Count == 4, "複製が新しいタブで開かない");
             Check(store.LoadEntries(project).Count == 2, "複製がプロジェクトに追加されない");
             Shot(w, "duplicated");
+            Settings(w);
         }
         finally
         {
@@ -84,6 +86,30 @@ internal static class UiTest
             w.DisposeServices();
             w.Hide();
         }
+    }
+
+    private static void Settings(MainWindow owner)
+    {
+        var d = new SettingsDialog(owner, new AppSettings()) { ShowActivated = false };
+        d.Show();
+        Pump();
+        var boxes = Descendants<HotkeyBox>(d).ToList();
+        var menus = Descendants<Button>(d).Where(b => b.ContextMenu != null).Select(b => b.ContextMenu!).ToList();
+        Check(boxes.Count == 2 && menus.Count == 2, "ホットキーの欄か候補がない");
+        menus[1].Items.Cast<MenuItem>().Single(m => (string)m.Header == "Ctrl+Alt+S").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(d.WindowHotkey == "Ctrl+Alt+S" && boxes[1].Value!.Value.IsUsable, "候補から選べない");
+
+        // 欄を選んだ状態にして、実際に Win+Shift+S を押す
+        void Focus(RoutedEvent ev) => boxes[0].RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, ev == Keyboard.GotKeyboardFocusEvent ? null : boxes[0], ev == Keyboard.GotKeyboardFocusEvent ? boxes[0] : null) { RoutedEvent = ev });
+        Focus(Keyboard.GotKeyboardFocusEvent);
+        byte[] keys = [0x5B, 0xA0, 0x53];
+        foreach (var k in keys) Program.keybd_event(k, 0, 0, UIntPtr.Zero);
+        foreach (var k in keys.Reverse()) Program.keybd_event(k, 0, 2, UIntPtr.Zero);
+        for (int i = 0; i < 50 && d.RegionHotkey != "Win+Shift+S"; i++) { Thread.Sleep(10); Pump(); }
+        Focus(Keyboard.LostKeyboardFocusEvent);
+        Check(d.RegionHotkey == "Win+Shift+S", "Win+Shift+S を入力できない: " + d.RegionHotkey);
+        Shot(d, "settings");
+        d.Close();
     }
 
     internal static void Pump()
