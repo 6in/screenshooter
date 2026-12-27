@@ -31,6 +31,8 @@ public partial class MainWindow : Window
     private EditorSession? _current;
     private bool _loading;     // 画面側の値を設定中で、変更イベントを無視する
     private bool _capturing;
+    private CountdownWindow? _countdown;
+    private CaptureMode _countdownMode;
     private bool _exiting;
 
     private Project? CurrentProject => ProjectList.SelectedItem as Project;
@@ -61,6 +63,15 @@ public partial class MainWindow : Window
         };
         _tray.ContextMenuStrip.Items.Add("矩形キャプチャ", TrayIcon("\uE7A8"), (_, _) => StartCapture(CaptureMode.Region, false));
         _tray.ContextMenuStrip.Items.Add("ウィンドウキャプチャ", TrayIcon("\uE737"), (_, _) => StartCapture(CaptureMode.Window, false));
+        var timer = new Forms.ToolStripMenuItem("タイマー", TrayIcon("\uE916"));
+        foreach (var (text, mode, seconds) in TimerChoices)
+        {
+            timer.DropDownItems.Add(text, null, (_, _) => StartCapture(mode, false, seconds));
+            var item = new MenuItem { Header = text };
+            item.Click += (_, _) => StartCapture(mode, true, seconds);
+            TimerButton.ContextMenu.Items.Add(item);
+        }
+        _tray.ContextMenuStrip.Items.Add(timer);
         _tray.ContextMenuStrip.Items.Add(new Forms.ToolStripSeparator());
         _tray.ContextMenuStrip.Items.Add("編集画面を開く", TrayIcon("\uE70F"), (_, _) => ShowToFront());
         _tray.ContextMenuStrip.Items.Add("終了", TrayIcon("\uE7E8"), (_, _) => ExitApp());
@@ -503,9 +514,30 @@ public partial class MainWindow : Window
     private void CaptureRegion_Click(object sender, RoutedEventArgs e) => StartCapture(CaptureMode.Region, true);
     private void CaptureWindow_Click(object sender, RoutedEventArgs e) => StartCapture(CaptureMode.Window, true);
 
-    /// <param name="hideSelf">編集画面が写り込まないよう、撮影の間だけ隠すか。</param>
-    private async void StartCapture(CaptureMode mode, bool hideSelf)
+    private static readonly (string Text, CaptureMode Mode, int Seconds)[] TimerChoices =
+    [
+        .. new[] { 3, 5, 10 }.Select(s => ($"{s}秒後に矩形キャプチャ", CaptureMode.Region, s)),
+        .. new[] { 3, 5, 10 }.Select(s => ($"{s}秒後にウィンドウキャプチャ", CaptureMode.Window, s)),
+    ];
+
+    private void Timer_Click(object sender, RoutedEventArgs e)
     {
+        TimerButton.ContextMenu.PlacementTarget = TimerButton;
+        TimerButton.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        TimerButton.ContextMenu.IsOpen = true;
+    }
+
+    /// <param name="hideSelf">編集画面が写り込まないよう、撮影の間だけ隠すか。</param>
+    /// <param name="delaySeconds">撮影までの秒数。待つ間に、撮りたい画面の準備ができる。</param>
+    private async void StartCapture(CaptureMode mode, bool hideSelf, int delaySeconds = 0)
+    {
+        if (_countdown != null && delaySeconds == 0)
+        {
+            // カウントダウン中にホットキーを押したら、待たずに撮影する
+            _countdownMode = mode;
+            _countdown.SkipToEnd();
+            return;
+        }
         // 確認画面などを表示中は始めない（IsEnabled はモーダル表示中も true のため、所有ウィンドウで見る）
         if (_capturing || OwnedWindows.Count > 0) return;
         _capturing = true;
@@ -519,6 +551,18 @@ public partial class MainWindow : Window
                 hidden = true;
                 Hide();
                 await Task.Delay(250); // 画面から消えるのを待つ
+            }
+            if (delaySeconds > 0)
+            {
+                _countdownMode = mode;
+                _countdown = new CountdownWindow(TimeSpan.FromSeconds(delaySeconds));
+                _countdown.Show();
+                bool go;
+                try { go = await _countdown.Result; }
+                finally { _countdown = null; }
+                if (!go) return;
+                mode = _countdownMode;
+                await Task.Delay(120); // 秒数の表示が写り込まないようにする
             }
             var result = await CaptureOverlay.RunAsync(mode);
             if (result == null) return;
@@ -548,7 +592,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            if (hidden) Show();
+            if (hidden && !_exiting) Show();
             _capturing = false;
         }
     }

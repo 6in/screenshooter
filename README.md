@@ -38,6 +38,8 @@ dotnet run --project tests/Screenshooter.Tests -- --readme-shot docs/images/edit
 | Ctrl+Z / Ctrl+Y | 元に戻す / やり直し |
 | Ctrl+ホイール、Ctrl+0、Ctrl+1 | 拡大縮小、全体表示、等倍 |
 
+「タイマー」ボタンかトレイメニューから、3・5・10秒後のキャプチャもできます。開いたメニューなど、操作すると消える表示を撮るときに便利です。
+
 キャプチャのキーは設定で変更できます。`Ctrl+Alt+S` のほか、Windows が使っている `Win+Shift+S` も選べます。
 Win キーを含む組み合わせを選んだときだけ、キー入力を監視して判定します（記録や送信はしません）。管理者権限で動くアプリが前面にある間は効きません。
 

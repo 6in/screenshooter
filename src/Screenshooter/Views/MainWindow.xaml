@@ -186,10 +186,17 @@
                             <TextBlock Style="{StaticResource IconText}" Text="矩形キャプチャ"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="WindowButton" Style="{StaticResource Bar}" Margin="0,0,14,0" Click="CaptureWindow_Click">
+                    <Button x:Name="WindowButton" Style="{StaticResource Bar}" Click="CaptureWindow_Click">
                         <StackPanel Orientation="Horizontal">
                             <Path Data="M1,2 H15 V14 H1 Z M1,5.5 H15" Width="16" Height="16" Stroke="#1F5FBF" StrokeThickness="1.8"/>
                             <TextBlock Style="{StaticResource IconText}" Text="ウィンドウ"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="TimerButton" Style="{StaticResource Bar}" Margin="0,0,14,0" Click="Timer_Click" ToolTip="数秒後にキャプチャ（開いたメニューなども撮れます）">
+                        <Button.ContextMenu><ContextMenu/></Button.ContextMenu>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE916;" Foreground="#1F5FBF"/>
+                            <TextBlock Style="{StaticResource IconText}" Text="タイマー"/>
                         </StackPanel>
                     </Button>
                     <StackPanel x:Name="DocActions" Orientation="Horizontal">

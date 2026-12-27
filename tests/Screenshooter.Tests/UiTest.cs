@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Screenshooter.Capture;
 using Screenshooter.Editing;
 using Screenshooter.Models;
 using Screenshooter.Services;
@@ -79,6 +80,7 @@ internal static class UiTest
             Check(store.LoadEntries(project).Count == 2, "複製がプロジェクトに追加されない");
             Shot(w, "duplicated");
             Settings(w);
+            Timer(w);
         }
         finally
         {
@@ -110,6 +112,40 @@ internal static class UiTest
         Check(d.RegionHotkey == "Win+Shift+S", "Win+Shift+S を入力できない: " + d.RegionHotkey);
         Shot(d, "settings");
         d.Close();
+    }
+
+    private static void Timer(MainWindow w)
+    {
+        // 時間が来る・早送り・閉じる
+        var c = new CountdownWindow(TimeSpan.FromMilliseconds(1200));
+        var start = DateTime.UtcNow;
+        c.Show();
+        Pump();
+        Check(!c.IsActive && !c.Result.IsCompleted, "カウントダウンがフォーカスを奪うか、すぐ終わる");
+        Shot(c, "countdown");
+        WaitFor(() => c.Result.IsCompleted, 4000);
+        Check(c.Result is { IsCompleted: true, Result: true } && DateTime.UtcNow - start >= TimeSpan.FromMilliseconds(1150), "時間どおりに終わらない");
+        c = new CountdownWindow(TimeSpan.FromSeconds(30));
+        c.Show();
+        c.SkipToEnd();
+        Check(c.Result.Result && !c.IsVisible, "早送りできない");
+
+        // メニューから始めると編集画面が隠れ、中止すると戻る
+        var menu = ((Button)w.FindName("TimerButton")).ContextMenu!;
+        Check(menu.Items.Count == 6, "タイマーの候補が足りない");
+        ((MenuItem)menu.Items[2]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        CountdownWindow? Shown() => Application.Current.Windows.OfType<CountdownWindow>().FirstOrDefault(x => x.IsVisible);
+        WaitFor(() => Shown() != null, 3000);
+        Check(Shown() != null && !w.IsVisible, "カウントダウンが始まらないか、編集画面が隠れない");
+        Shown()!.Close();
+        WaitFor(() => w.IsVisible, 2000);
+        Check(w.IsVisible && Shown() == null, "中止しても編集画面が戻らない");
+    }
+
+    private static void WaitFor(Func<bool> done, int milliseconds)
+    {
+        var until = DateTime.UtcNow.AddMilliseconds(milliseconds);
+        while (!done() && DateTime.UtcNow < until) { Pump(); Thread.Sleep(10); }
     }
 
     internal static void Pump()
