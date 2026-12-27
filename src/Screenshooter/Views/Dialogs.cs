@@ -248,11 +248,12 @@ public sealed class SettingsDialog : DialogBase
 {
     private readonly TextBox _root;
     private readonly HotkeyBox _region, _window;
-    private readonly CheckBox _tray;
+    private readonly CheckBox _cursor, _tray;
 
     public string RootFolder => _root.Text.Trim();
     public string RegionHotkey => _region.Text;
     public string WindowHotkey => _window.Text;
+    public bool IncludeCursor => _cursor.IsChecked == true;
     public bool CloseToTray => _tray.IsChecked == true;
 
     public SettingsDialog(Window owner, AppSettings s) : base(owner, "設定", 540)
@@ -260,7 +261,8 @@ public sealed class SettingsDialog : DialogBase
         _root = new TextBox { Text = s.RootFolder };
         _region = new HotkeyBox(s.RegionHotkey);
         _window = new HotkeyBox(s.WindowHotkey);
-        _tray = new CheckBox { Content = "ウィンドウを閉じても、トレイに常駐してホットキーを使えるようにする", IsChecked = s.CloseToTray, Margin = new Thickness(0, 18, 0, 0) };
+        _cursor = new CheckBox { Content = "マウスカーソルを画像に含める", IsChecked = s.IncludeCursor, Margin = new Thickness(0, 18, 0, 0) };
+        _tray = new CheckBox { Content = "ウィンドウを閉じても、トレイに常駐してホットキーを使えるようにする", IsChecked = s.CloseToTray, Margin = new Thickness(0, 10, 0, 0) };
 
         var browse = new Button { Content = "参照…", Margin = new Thickness(8, 0, 0, 0) };
         browse.Click += (_, _) =>
@@ -282,6 +284,8 @@ public sealed class SettingsDialog : DialogBase
         Body.Children.Add(Label("ウィンドウキャプチャのホットキー", 12));
         Body.Children.Add(_window.WithPresets());
         Body.Children.Add(Note("Win+Shift+S など Windows が使っているキーも選べます。このアプリの起動中は、Windows 側の機能の代わりに動きます。Win キーを使う場合は、キー入力を監視して判定します（記録はしません）。"));
+        Body.Children.Add(_cursor);
+        Body.Children.Add(Note("キャプチャを始めた瞬間（タイマーでは撮影の瞬間）のカーソルが写ります。画像の一部になるので、後から消したり動かしたりはできません。"));
         Body.Children.Add(_tray);
     }
 

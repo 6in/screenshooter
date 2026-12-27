@@ -31,7 +31,8 @@ internal static class UiTest
         // App を使うと本物の起動処理が走り、実際の保存先に触れてしまう
         _ = new Application { ThemeMode = ThemeMode.Light, ShutdownMode = ShutdownMode.OnExplicitShutdown };
         // 起動中のアプリとぶつからないキーにする
-        var w = new MainWindow(new AppSettings { RootFolder = root, RegionHotkey = "Ctrl+Alt+Shift+F23", WindowHotkey = "Ctrl+Alt+Shift+F24" })
+        var settings = new AppSettings { RootFolder = root, RegionHotkey = "Ctrl+Alt+Shift+F23", WindowHotkey = "Ctrl+Alt+Shift+F24" };
+        var w = new MainWindow(settings)
         {
             WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false,
         };
@@ -80,7 +81,7 @@ internal static class UiTest
             Check(store.LoadEntries(project).Count == 2, "複製がプロジェクトに追加されない");
             Shot(w, "duplicated");
             Settings(w);
-            Timer(w);
+            Timer(w, settings);
         }
         finally
         {
@@ -110,11 +111,38 @@ internal static class UiTest
         for (int i = 0; i < 50 && d.RegionHotkey != "Win+Shift+S"; i++) { Thread.Sleep(10); Pump(); }
         Focus(Keyboard.LostKeyboardFocusEvent);
         Check(d.RegionHotkey == "Win+Shift+S", "Win+Shift+S を入力できない: " + d.RegionHotkey);
+        var include = Descendants<CheckBox>(d).Single(x => ((string)x.Content).Contains("カーソル"));
+        Check(!d.IncludeCursor, "カーソルが初期状態で含まれる");
+        include.IsChecked = true;
+        Check(d.IncludeCursor, "カーソルの設定を切り替えられない");
         Shot(d, "settings");
         d.Close();
     }
 
-    private static void Timer(MainWindow w)
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr LoadCursor(IntPtr instance, int id);
+
+    private static ScreenCursor Arrow(int x, int y, int size = 32) => ScreenCursor.From(LoadCursor(IntPtr.Zero, 32512), x, y, size) ?? throw new Exception("カーソルを取得できない");
+
+    /// <summary>背景色でない画素の範囲。なければ空。</summary>
+    private static Int32Rect Marks(BitmapSource image, Color back)
+    {
+        int w = image.PixelWidth, l = int.MaxValue, t = int.MaxValue, r = -1, b = -1;
+        var px = new byte[w * image.PixelHeight * 4];
+        ImageProcessor.ToBgr32(image).CopyPixels(px, w * 4, 0);
+        for (int i = 0; i < px.Length; i += 4)
+        {
+            if (px[i] == back.B && px[i + 1] == back.G && px[i + 2] == back.R) continue;
+            int x = i / 4 % w, y = i / 4 / w;
+            l = Math.Min(l, x); r = Math.Max(r, x); t = Math.Min(t, y); b = Math.Max(b, y);
+        }
+        return r < 0 ? Int32Rect.Empty : new Int32Rect(l, t, r - l + 1, b - t + 1);
+    }
+
+    private static void CheckArrow(Int32Rect marks, int x, int y, string what) =>
+        Check(!marks.IsEmpty && Math.Abs(marks.X - x) <= 3 && Math.Abs(marks.Y - y) <= 3 && marks.Width is > 5 and < 100 && marks.Height is > 8 and < 100, $"{what}: 期待 {x},{y} 実際 {marks}");
+
+    private static void Timer(MainWindow w, AppSettings settings)
     {
         // 時間が来る・早送り・閉じる
         var c = new CountdownWindow(TimeSpan.FromMilliseconds(1200));
@@ -191,8 +219,58 @@ internal static class UiTest
         doc = view.Session!.Doc;
         Check(view.Session != before && doc.Title == "的" && doc.ImageWidth == bounds.Width, "選んだウィンドウが追加されない");
         Check(IsAll(new CroppedBitmap(view.Session.BaseImage, new Int32Rect(20, 20, bounds.Width - 40, bounds.Height - 40)), Colors.Lime), "動いたウィンドウを撮れていない");
+
+        // カーソル: 設定がオンのときだけ、指した位置に写る（ここまではオフで、写っていないことを確認済み）
+        w.ReadCursor = () => Arrow(inner.X + 15, inner.Y + 12);
+        target.Left -= 120;
+        foreach (bool include in new[] { false, true })
+        {
+            settings.IncludeCursor = include;
+            before = view.Session;
+            Start(0, new CaptureResult(dummy, null, inner, IntPtr.Zero));
+            Settle();
+            Shown<CountdownWindow>()!.SkipToEnd();
+            WaitFor(() => view.Session != before, 4000);
+            var marks = Marks(view.Session!.BaseImage, Colors.Lime);
+            if (include) CheckArrow(marks, 15, 12, "カーソルの位置が違う");
+            else Check(view.Session != before && marks.IsEmpty, "オフなのにカーソルが写った");
+        }
+        if (Environment.GetEnvironmentVariable("SCREENSHOOTER_UI_SHOT") is { Length: > 0 } dir) ImageFiles.SavePng(view.Session!.BaseImage, Path.Combine(dir, "cursor.png"));
+
+        // ポインターサイズを大きくしていれば、その大きさで写る
+        Int32Rect Sized(int size) => Marks(ScreenSnapshot.Take(Arrow(inner.X + 15, inner.Y + 12, size)).Crop(inner)!, Colors.Lime);
+        var (small, large) = (Sized(32), Sized(64));
+        CheckArrow(large, 15, 12, "大きいカーソルの位置が違う");
+        Check(large.Height > small.Height * 1.6 && large.Height < small.Height * 2.4, $"カーソルの大きさが変わらない: {small} → {large}");
+        if (Environment.GetEnvironmentVariable("SCREENSHOOTER_UI_SHOT") is { Length: > 0 } dir2)
+        {
+            ImageFiles.SavePng(ScreenSnapshot.Take(Arrow(inner.X + 15, inner.Y + 12, 64)).Crop(inner)!, Path.Combine(dir2, "cursor64.png"));
+            using var now = ScreenCursor.Current();
+            Console.WriteLine($"     現在のカーソル: {(now == null ? "なし" : $"{now.X},{now.Y}")}");
+        }
+
+        // 一部が隠れたウィンドウ: 指しているウィンドウにだけ写る
+        target.Content = new System.Windows.Shapes.Rectangle { Width = 6, Height = 6, Fill = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom };
+        var cover = new Window
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ThemeMode = ThemeMode.None, ShowInTaskbar = false, ShowActivated = false, Topmost = true,
+            Left = target.Left + 80, Top = target.Top, Width = 160, Height = 120, Background = Brushes.Red,
+        };
+        cover.Show();
+        Settle();
+        Int32Rect InWindow(ScreenCursor cursor)
+        {
+            var snap = ScreenSnapshot.Take(cursor);
+            var image = snap.CropWindow(snap.Windows.Single(x => x.Handle == handle))!;
+            return Marks(new CroppedBitmap(image, new Int32Rect(10, 10, image.PixelWidth - 20, image.PixelHeight - 30)), Colors.Lime);
+        }
+        CheckArrow(InWindow(Arrow(bounds.X + 20, bounds.Y + 25)), 10, 15, "隠れたウィンドウのカーソルの位置が違う");
+        var other = InWindow(Arrow(bounds.X + bounds.Width - 40, bounds.Y + 25));
+        Check(other.IsEmpty, "手前の別ウィンドウを指すカーソルが写った: " + other);
+        cover.Close();
         target.Close();
     }
+
     private static void WaitFor(Func<bool> done, int milliseconds)
     {
         var until = DateTime.UtcNow.AddMilliseconds(milliseconds);

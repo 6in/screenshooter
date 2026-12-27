@@ -18,18 +18,25 @@ public sealed class ScreenSnapshot
     public required List<WindowInfo> Windows { get; init; }
     public required List<Int32Rect> Monitors { get; init; }
 
-    public static ScreenSnapshot Take()
+    /// <summary>画像に描き込んだカーソル。含めない場合は null。</summary>
+    internal ScreenCursor? Cursor { get; private init; }
+
+    internal static ScreenSnapshot Take(ScreenCursor? cursor = null)
     {
         var v = Forms.SystemInformation.VirtualScreen;
         var windows = ListWindows();
         using var bmp = new Gdi.Bitmap(v.Width, v.Height, Gdi.Imaging.PixelFormat.Format32bppRgb);
         using (var g = Gdi.Graphics.FromImage(bmp))
+        {
             g.CopyFromScreen(v.Left, v.Top, 0, 0, v.Size, Gdi.CopyPixelOperation.SourceCopy);
+            cursor?.Draw(g, v.Left, v.Top);
+        }
         return new ScreenSnapshot
         {
             Bounds = new Int32Rect(v.X, v.Y, v.Width, v.Height),
             Image = ToBitmapSource(bmp),
             Windows = windows,
+            Cursor = cursor,
             Monitors = [.. Forms.Screen.AllScreens.Select(s => new Int32Rect(s.Bounds.X, s.Bounds.Y, s.Bounds.Width, s.Bounds.Height))],
         };
     }
@@ -60,7 +67,7 @@ public sealed class ScreenSnapshot
         return (covered || offScreen ? PrintWindow(w) : null) ?? Crop(w.Bounds);
     }
 
-    private static BitmapSource? PrintWindow(WindowInfo w)
+    private BitmapSource? PrintWindow(WindowInfo w)
     {
         if (NativeMethods.IsHungAppWindow(w.Handle) || !NativeMethods.GetWindowRect(w.Handle, out var full)) return null;
         int fw = full.Right - full.Left, fh = full.Bottom - full.Top;
@@ -76,7 +83,11 @@ public sealed class ScreenSnapshot
         }
         using var cut = bmp.Clone(new Gdi.Rectangle(ox, oy, w.Bounds.Width, w.Bounds.Height), bmp.PixelFormat);
         var image = ToBitmapSource(cut);
-        return IsSingleColor(image) ? null : image; // 描画に対応しないウィンドウは真っ黒になる
+        if (IsSingleColor(image)) return null; // 描画に対応しないウィンドウは真っ黒になる
+        // 手前の別ウィンドウを指しているカーソルは、このウィンドウには描かない
+        if (Cursor == null || WindowAt(Cursor.X, Cursor.Y)?.Handle != w.Handle) return image;
+        using (var g = Gdi.Graphics.FromImage(cut)) Cursor.Draw(g, w.Bounds.X, w.Bounds.Y);
+        return ToBitmapSource(cut);
     }
 
     private static bool IsSingleColor(BitmapSource image)

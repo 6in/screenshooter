@@ -41,9 +41,10 @@ public sealed class CaptureOverlay
         Mode = mode;
     }
 
-    public static Task<CaptureResult?> RunAsync(CaptureMode mode, int delaySeconds = 0)
+    /// <param name="cursor">画像に含めるカーソル。</param>
+    internal static Task<CaptureResult?> RunAsync(CaptureMode mode, int delaySeconds, ScreenCursor? cursor)
     {
-        var overlay = new CaptureOverlay(ScreenSnapshot.Take(), mode, delaySeconds);
+        var overlay = new CaptureOverlay(ScreenSnapshot.Take(cursor), mode, delaySeconds);
         overlay.Show();
         return overlay._done.Task;
     }

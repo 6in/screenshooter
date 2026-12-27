@@ -34,7 +34,11 @@ public partial class MainWindow : Window
     private CountdownWindow? _countdown;
 
     /// <summary>範囲やウィンドウを選ばせる処理。テストでは画面を占有しないものに差し替える。</summary>
-    internal Func<CaptureMode, int, Task<CaptureResult?>> SelectArea { get; set; } = CaptureOverlay.RunAsync;
+    internal Func<CaptureMode, int, Task<CaptureResult?>> SelectArea { get; set; }
+
+    /// <summary>画像に含めるカーソルを取得する処理。テストでは位置を固定したものに差し替える。</summary>
+    internal Func<ScreenCursor?> ReadCursor { get; set; } = ScreenCursor.Current;
+
     private bool _exiting;
 
     private Project? CurrentProject => ProjectList.SelectedItem as Project;
@@ -42,6 +46,8 @@ public partial class MainWindow : Window
     public MainWindow(AppSettings settings)
     {
         _settings = settings;
+        // タイマーでは後で撮り直すので、選択中の画面にはカーソルを入れない
+        SelectArea = (mode, delay) => CaptureOverlay.RunAsync(mode, delay, delay == 0 ? CursorToInclude() : null);
         _loading = true;
         InitializeComponent();
         _loading = false;
@@ -587,6 +593,8 @@ public partial class MainWindow : Window
         }
     }
 
+    private ScreenCursor? CursorToInclude() => _settings.IncludeCursor ? ReadCursor() : null;
+
     /// <summary>選択済みの範囲を、指定の秒数が過ぎてから撮影する。中止や失敗のときは null。</summary>
     private async Task<CaptureResult?> CaptureLater(CaptureResult selected, int seconds)
     {
@@ -608,7 +616,7 @@ public partial class MainWindow : Window
         }
         await Task.Delay(120); // 枠と秒数の表示が消えるのを待つ
 
-        var image = ScreenSnapshot.CurrentArea(selected) is { } area ? ScreenSnapshot.Take().Crop(area) : null;
+        var image = ScreenSnapshot.CurrentArea(selected) is { } area ? ScreenSnapshot.Take(CursorToInclude()).Crop(area) : null;
         if (image != null) return selected with { Image = image };
         Error("選んだウィンドウが閉じられたか、画面の外にあるため、キャプチャできませんでした。");
         return null;
@@ -657,6 +665,7 @@ public partial class MainWindow : Window
             if (d.ShowDialog() != true) return;
             _settings.RegionHotkey = d.RegionHotkey;
             _settings.WindowHotkey = d.WindowHotkey;
+            _settings.IncludeCursor = d.IncludeCursor;
             _settings.CloseToTray = d.CloseToTray;
             if (!string.Equals(Path.GetFullPath(d.RootFolder), _store.Root, StringComparison.OrdinalIgnoreCase))
             {
