@@ -91,6 +91,21 @@ public sealed class ScreenSnapshot
         return true;
     }
 
+    /// <summary>影を除いた、見た目どおりのウィンドウの範囲。</summary>
+    private static Int32Rect? FrameBounds(IntPtr h)
+    {
+        if (NativeMethods.DwmGetWindowAttribute(h, NativeMethods.DWMWA_EXTENDED_FRAME_BOUNDS, out NativeMethods.RECT r, Marshal.SizeOf<NativeMethods.RECT>()) != 0
+            && !NativeMethods.GetWindowRect(h, out r)) return null;
+        return r.Right > r.Left && r.Bottom > r.Top ? new Int32Rect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top) : null;
+    }
+
+    /// <summary>選択済みの範囲が今どこにあるか。ウィンドウなら現在の位置。閉じたか最小化されていれば null。</summary>
+    public static Int32Rect? CurrentArea(CaptureResult selected)
+    {
+        if (selected.Window == IntPtr.Zero) return selected.Area;
+        return NativeMethods.IsWindowVisible(selected.Window) && !NativeMethods.IsIconic(selected.Window) ? FrameBounds(selected.Window) : null;
+    }
+
     /// <summary>見えているウィンドウを手前から順に返す。</summary>
     private static List<WindowInfo> ListWindows()
     {
@@ -105,14 +120,11 @@ public sealed class ScreenSnapshot
             NativeMethods.GetClassName(h, cls, cls.Capacity);
             if (cls.ToString() is "Progman" or "WorkerW") return true; // デスクトップ。モニター全体として扱う
 
-            if (NativeMethods.DwmGetWindowAttribute(h, NativeMethods.DWMWA_EXTENDED_FRAME_BOUNDS, out NativeMethods.RECT r, Marshal.SizeOf<NativeMethods.RECT>()) != 0
-                && !NativeMethods.GetWindowRect(h, out r)) return true;
-            int w = r.Right - r.Left, ht = r.Bottom - r.Top;
-            if (w < 8 || ht < 8) return true;
+            if (FrameBounds(h) is not { Width: >= 8, Height: >= 8 } bounds) return true;
 
             var title = new StringBuilder(512);
             NativeMethods.GetWindowText(h, title, title.Capacity);
-            list.Add(new WindowInfo(h, title.ToString(), new Int32Rect(r.Left, r.Top, w, ht)));
+            list.Add(new WindowInfo(h, title.ToString(), bounds));
             return true;
         }, IntPtr.Zero);
         return list;

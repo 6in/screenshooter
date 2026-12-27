@@ -130,18 +130,69 @@ internal static class UiTest
         c.SkipToEnd();
         Check(c.Result.Result && !c.IsVisible, "早送りできない");
 
-        // メニューから始めると編集画面が隠れ、中止すると戻る
+        // 画面の隅に小さな的を出し、選んだ後に色と位置を変える
+        var target = new Window
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ThemeMode = ThemeMode.None, ShowInTaskbar = false, ShowActivated = false, Topmost = true,
+            Left = 40, Top = 40, Width = 160, Height = 120, Background = Brushes.Red,
+        };
+        target.Show();
+        Pump();
+        var handle = new System.Windows.Interop.WindowInteropHelper(target).Handle;
+        var dummy = Program.Noise();
+        var bounds = ScreenSnapshot.CurrentArea(new CaptureResult(dummy, null, default, handle)) ?? throw new Exception("的の位置が分からない");
+        var inner = new Int32Rect(bounds.X + 20, bounds.Y + 20, bounds.Width - 40, bounds.Height - 40);
+
+        var view = (EditorView)w.FindName("Editor");
         var menu = ((Button)w.FindName("TimerButton")).ContextMenu!;
         Check(menu.Items.Count == 6, "タイマーの候補が足りない");
-        ((MenuItem)menu.Items[2]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        CountdownWindow? Shown() => Application.Current.Windows.OfType<CountdownWindow>().FirstOrDefault(x => x.IsVisible);
-        WaitFor(() => Shown() != null, 3000);
-        Check(Shown() != null && !w.IsVisible, "カウントダウンが始まらないか、編集画面が隠れない");
-        Shown()!.Close();
-        WaitFor(() => w.IsVisible, 2000);
-        Check(w.IsVisible && Shown() == null, "中止しても編集画面が戻らない");
-    }
+        T? Shown<T>() where T : Window => Application.Current.Windows.OfType<T>().FirstOrDefault(x => x.IsVisible);
+        void Start(int item, CaptureResult selected)
+        {
+            w.SelectArea = (_, _) => Task.FromResult<CaptureResult?>(selected);
+            ((MenuItem)menu.Items[item]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            WaitFor(() => Shown<CountdownWindow>() != null, 3000);
+            Check(Shown<CountdownWindow>() != null && Shown<AreaFrame>() != null && !w.IsVisible, "選択後に、枠とカウントダウンが出ない");
+        }
+        void Settle() { var until = DateTime.UtcNow.AddMilliseconds(250); while (DateTime.UtcNow < until) { Pump(); Thread.Sleep(10); } }
+        bool IsAll(BitmapSource image, Color c)
+        {
+            var px = new byte[image.PixelWidth * image.PixelHeight * 4];
+            ImageProcessor.ToBgr32(image).CopyPixels(px, image.PixelWidth * 4, 0);
+            for (int i = 0; i < px.Length; i += 4) if (px[i] != c.B || px[i + 1] != c.G || px[i + 2] != c.R) return false;
+            return true;
+        }
 
+        // 中止すると編集画面に戻り、画像は増えない
+        var before = view.Session;
+        Start(2, new CaptureResult(dummy, null, inner, IntPtr.Zero));
+        Shown<CountdownWindow>()!.Close();
+        WaitFor(() => w.IsVisible, 2000);
+        Check(w.IsVisible && view.Session == before && Shown<AreaFrame>() == null, "中止しても元に戻らない");
+
+        // 範囲: 選んだ後の画面が撮れる
+        Start(0, new CaptureResult(dummy, null, inner, IntPtr.Zero));
+        target.Background = Brushes.Blue;
+        Settle();
+        Shown<CountdownWindow>()!.SkipToEnd();
+        WaitFor(() => view.Session != before, 4000);
+        var doc = view.Session!.Doc;
+        Check(view.Session != before && doc.ImageWidth == inner.Width && doc.ImageHeight == inner.Height, "選んだ範囲が追加されない");
+        Check(IsAll(view.Session.BaseImage, Colors.Blue), "選んだ後の画面が撮れていないか、枠が写り込んだ");
+
+        // ウィンドウ: 動かしても追いかける
+        before = view.Session;
+        Start(3, new CaptureResult(dummy, "的", bounds, handle));
+        target.Left += 120;
+        target.Background = Brushes.Lime;
+        Settle();
+        Shown<CountdownWindow>()!.SkipToEnd();
+        WaitFor(() => view.Session != before, 4000);
+        doc = view.Session!.Doc;
+        Check(view.Session != before && doc.Title == "的" && doc.ImageWidth == bounds.Width, "選んだウィンドウが追加されない");
+        Check(IsAll(new CroppedBitmap(view.Session.BaseImage, new Int32Rect(20, 20, bounds.Width - 40, bounds.Height - 40)), Colors.Lime), "動いたウィンドウを撮れていない");
+        target.Close();
+    }
     private static void WaitFor(Func<bool> done, int milliseconds)
     {
         var until = DateTime.UtcNow.AddMilliseconds(milliseconds);

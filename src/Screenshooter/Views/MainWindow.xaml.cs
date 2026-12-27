@@ -32,7 +32,9 @@ public partial class MainWindow : Window
     private bool _loading;     // 画面側の値を設定中で、変更イベントを無視する
     private bool _capturing;
     private CountdownWindow? _countdown;
-    private CaptureMode _countdownMode;
+
+    /// <summary>範囲やウィンドウを選ばせる処理。テストでは画面を占有しないものに差し替える。</summary>
+    internal Func<CaptureMode, int, Task<CaptureResult?>> SelectArea { get; set; } = CaptureOverlay.RunAsync;
     private bool _exiting;
 
     private Project? CurrentProject => ProjectList.SelectedItem as Project;
@@ -528,13 +530,12 @@ public partial class MainWindow : Window
     }
 
     /// <param name="hideSelf">編集画面が写り込まないよう、撮影の間だけ隠すか。</param>
-    /// <param name="delaySeconds">撮影までの秒数。待つ間に、撮りたい画面の準備ができる。</param>
+    /// <param name="delaySeconds">範囲を選んでから撮影するまでの秒数。待つ間に、撮りたい画面の準備ができる。</param>
     private async void StartCapture(CaptureMode mode, bool hideSelf, int delaySeconds = 0)
     {
         if (_countdown != null && delaySeconds == 0)
         {
-            // カウントダウン中にホットキーを押したら、待たずに撮影する
-            _countdownMode = mode;
+            // カウントダウン中にホットキーを押したら、選んである範囲を待たずに撮影する
             _countdown.SkipToEnd();
             return;
         }
@@ -552,19 +553,8 @@ public partial class MainWindow : Window
                 Hide();
                 await Task.Delay(250); // 画面から消えるのを待つ
             }
-            if (delaySeconds > 0)
-            {
-                _countdownMode = mode;
-                _countdown = new CountdownWindow(TimeSpan.FromSeconds(delaySeconds));
-                _countdown.Show();
-                bool go;
-                try { go = await _countdown.Result; }
-                finally { _countdown = null; }
-                if (!go) return;
-                mode = _countdownMode;
-                await Task.Delay(120); // 秒数の表示が写り込まないようにする
-            }
-            var result = await CaptureOverlay.RunAsync(mode);
+            var result = await SelectArea(mode, delaySeconds);
+            if (result != null && delaySeconds > 0) result = await CaptureLater(result, delaySeconds);
             if (result == null) return;
 
             if (CurrentProject is not { } project) return;
@@ -595,6 +585,33 @@ public partial class MainWindow : Window
             if (hidden && !_exiting) Show();
             _capturing = false;
         }
+    }
+
+    /// <summary>選択済みの範囲を、指定の秒数が過ぎてから撮影する。中止や失敗のときは null。</summary>
+    private async Task<CaptureResult?> CaptureLater(CaptureResult selected, int seconds)
+    {
+        // 選んだウィンドウが隠れていたら手前に出す（以後は、重なったメニューなども含めて見えたまま撮る）
+        if (selected.Window != IntPtr.Zero) NativeMethods.SetForegroundWindow(selected.Window);
+
+        var frame = new AreaFrame(() => ScreenSnapshot.CurrentArea(selected));
+        _countdown = new CountdownWindow(TimeSpan.FromSeconds(seconds));
+        try
+        {
+            frame.Show();
+            _countdown.Show();
+            if (!await _countdown.Result) return null;
+        }
+        finally
+        {
+            _countdown = null;
+            frame.Close();
+        }
+        await Task.Delay(120); // 枠と秒数の表示が消えるのを待つ
+
+        var image = ScreenSnapshot.CurrentArea(selected) is { } area ? ScreenSnapshot.Take().Crop(area) : null;
+        if (image != null) return selected with { Image = image };
+        Error("選んだウィンドウが閉じられたか、画面の外にあるため、キャプチャできませんでした。");
+        return null;
     }
 
     private void RegisterHotkeys()

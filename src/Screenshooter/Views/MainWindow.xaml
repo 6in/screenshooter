@@ -192,7 +192,7 @@
                             <TextBlock Style="{StaticResource IconText}" Text="ウィンドウ"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="TimerButton" Style="{StaticResource Bar}" Margin="0,0,14,0" Click="Timer_Click" ToolTip="数秒後にキャプチャ（開いたメニューなども撮れます）">
+                    <Button x:Name="TimerButton" Style="{StaticResource Bar}" Margin="0,0,14,0" Click="Timer_Click" ToolTip="範囲を選んでから、数秒後にキャプチャ（開いたメニューなども撮れます）">
                         <Button.ContextMenu><ContextMenu/></Button.ContextMenu>
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Glyph}" Text="&#xE916;" Foreground="#1F5FBF"/>

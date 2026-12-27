@@ -9,7 +9,9 @@ namespace Screenshooter.Capture;
 
 public enum CaptureMode { Region, Window }
 
-public sealed record CaptureResult(BitmapSource Image, string? Title);
+/// <param name="Area">選ばれた範囲（物理ピクセル）。</param>
+/// <param name="Window">選ばれたウィンドウ。範囲選択のときは 0。</param>
+public sealed record CaptureResult(BitmapSource Image, string? Title, Int32Rect Area, IntPtr Window);
 
 /// <summary>
 /// 静止画にした画面を各モニターに重ねて表示し、範囲やウィンドウを選ばせる。
@@ -29,15 +31,19 @@ public sealed class CaptureOverlay
     internal ScreenSnapshot Snapshot => _snap;
     internal bool Dragging => _dragStart != null;
 
-    private CaptureOverlay(ScreenSnapshot snap, CaptureMode mode)
+    /// <summary>選んでから撮影するまでの秒数。0 ならすぐ撮影する。</summary>
+    internal int DelaySeconds { get; }
+
+    private CaptureOverlay(ScreenSnapshot snap, CaptureMode mode, int delaySeconds)
     {
+        DelaySeconds = delaySeconds;
         _snap = snap;
         Mode = mode;
     }
 
-    public static Task<CaptureResult?> RunAsync(CaptureMode mode)
+    public static Task<CaptureResult?> RunAsync(CaptureMode mode, int delaySeconds = 0)
     {
-        var overlay = new CaptureOverlay(ScreenSnapshot.Take(), mode);
+        var overlay = new CaptureOverlay(ScreenSnapshot.Take(), mode, delaySeconds);
         overlay.Show();
         return overlay._done.Task;
     }
@@ -95,7 +101,7 @@ public sealed class CaptureOverlay
         {
             var w = _snap.WindowAt(Cursor.X, Cursor.Y);
             var image = w != null ? _snap.CropWindow(w) : _snap.Crop(Selection);
-            Finish(image == null ? null : new CaptureResult(image, w?.Title));
+            Finish(image == null ? null : new CaptureResult(image, w?.Title, w?.Bounds ?? Selection, w?.Handle ?? IntPtr.Zero));
             return;
         }
         if (_dragStart == null) return;
@@ -107,7 +113,7 @@ public sealed class CaptureOverlay
             return;
         }
         var region = _snap.Crop(Selection);
-        Finish(region == null ? null : new CaptureResult(region, null));
+        Finish(region == null ? null : new CaptureResult(region, null, Selection, IntPtr.Zero));
     }
 
     internal void KeyPressed(Key key)
@@ -264,6 +270,7 @@ internal sealed class OverlaySurface(CaptureOverlay owner, Int32Rect monitor) : 
             var hint = owner.Mode == CaptureMode.Region
                 ? "ドラッグで範囲を選択　｜　Space: ウィンドウ選択に切替　｜　Esc: 取り消し"
                 : "クリックでウィンドウを選択　｜　Space: 範囲選択に切替　｜　Esc: 取り消し";
+            if (owner.DelaySeconds > 0) hint = $"選んでから {owner.DelaySeconds} 秒後に撮影　｜　" + hint;
             var t = Text(hint, 14);
             Label(dc, all, hint, (all.Width - t.Width) / 2, cy < 90 ? all.Height - 80 : 28, 14);
         }
