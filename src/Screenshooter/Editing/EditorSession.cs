@@ -137,9 +137,11 @@ public sealed class EditorSession : INotifyPropertyChanged
     private void Restore(string json)
     {
         var id = _selected?.Id;
-        var title = Doc.Title; // タブ名の変更は取り消しの対象にしない
+        var title = Doc.Title; // 名前と説明の変更は、図形の取り消しの対象にしない
+        var description = Doc.Description;
         Doc = CaptureDocument.FromJson(json);
         Doc.Title = title;
+        Doc.Description = description;
         Doc.ImageSource = PastedImage;
         _selected = Doc.Shapes.Find(s => s.Id == id);
         SelectionChanged?.Invoke();
@@ -221,6 +223,13 @@ public sealed class EditorSession : INotifyPropertyChanged
     {
         Doc.Title = title;
         Entry.Title = title;
+        Dirty = true;
+    }
+
+    public void Describe(string text)
+    {
+        Doc.Description = text.Length > 0 ? text : null;
+        Entry.Description = text;
         Dirty = true;
     }
 

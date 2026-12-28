@@ -12,6 +12,7 @@ namespace Screenshooter.Views;
 public abstract class DialogBase : Window
 {
     protected StackPanel Body { get; } = new();
+    protected Button OkButton { get; } = new() { Content = "OK", MinWidth = 96, IsDefault = true };
     private readonly TextBlock _error = new()
     {
         Foreground = Brushes.Firebrick, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed,
@@ -27,8 +28,7 @@ public abstract class DialogBase : Window
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-        var ok = new Button { Content = "OK", MinWidth = 96, IsDefault = true };
-        ok.Click += (_, _) => { if (Accept()) DialogResult = true; };
+        OkButton.Click += (_, _) => { if (Accept()) DialogResult = true; };
         var cancel = new Button { Content = "キャンセル", MinWidth = 96, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
         Content = new StackPanel
         {
@@ -39,7 +39,7 @@ public abstract class DialogBase : Window
                 new StackPanel
                 {
                     Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-                    Margin = new Thickness(0, 20, 0, 0), Children = { ok, cancel },
+                    Margin = new Thickness(0, 20, 0, 0), Children = { OkButton, cancel },
                 },
             },
         };
@@ -53,6 +53,15 @@ public abstract class DialogBase : Window
         _error.Text = text;
         _error.Visibility = Visibility.Visible;
         return false;
+    }
+
+    protected void HideError() => _error.Visibility = Visibility.Collapsed;
+
+    /// <summary>後から終わる処理が済んだときに、OK として閉じる。</summary>
+    protected void Finish()
+    {
+        if (System.Windows.Interop.ComponentDispatcher.IsThreadModal) DialogResult = true;
+        else Close();
     }
 
     protected static TextBlock Label(string text, double top = 0) => new() { Text = text, Margin = new Thickness(0, top, 0, 6), TextWrapping = TextWrapping.Wrap };

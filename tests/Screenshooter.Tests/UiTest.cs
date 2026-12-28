@@ -160,6 +160,8 @@ internal static class UiTest
             }
             else Console.WriteLine("     実際のクリップボード: 省略");
             Settings(w);
+            ProjectMenu(w, settings);
+            ProjectOutput(w, settings, store);
             Timer(w, settings);
         }
         finally
@@ -168,6 +170,161 @@ internal static class UiTest
             w.DisposeServices();
             w.Hide();
         }
+    }
+
+    /// <summary>一覧の「…」ボタンは、そのプロジェクトを選んで操作のメニューを開く。</summary>
+    private static void ProjectMenu(MainWindow w, AppSettings settings)
+    {
+        var projects = (ListBox)w.FindName("ProjectList");
+        var first = (Project)projects.SelectedItem;
+        var added = new ProjectStore(settings.RootFolder).CreateProject("とても長い名前のプロジェクトでも操作のボタンが隠れないこと");
+        ((System.Collections.ObjectModel.ObservableCollection<Project>)projects.ItemsSource).Add(added);
+        Pump();
+        var buttons = Descendants<Button>(projects).ToList();
+        Check(buttons.Count == 2, "項目ごとに操作のボタンがない");
+        foreach (var b in buttons)
+        {
+            double right = b.TranslatePoint(new Point(b.ActualWidth, 0), projects).X;
+            Check(b.ActualWidth > 15 && right <= projects.ActualWidth, "ボタンが隠れている: " + right);
+        }
+        Shot(w, "project-menu");
+        var menu = projects.ContextMenu!;
+        foreach (var b in buttons.AsEnumerable().Reverse())
+        {
+            b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump();
+            Check(projects.SelectedItem == b.DataContext && menu.IsOpen && menu.PlacementTarget == b, "そのプロジェクトのメニューが開かない");
+            menu.IsOpen = false;
+            WaitFor(() => menu.PlacementTarget != b, 2000);
+            Check(menu.Placement == PlacementMode.MousePoint, "右クリックの表示位置に戻らない: " + menu.Placement);
+        }
+        Check(projects.SelectedItem == first, "元のプロジェクトに戻らない");
+    }
+
+    /// <summary>説明の入力、並べ替え、出力。</summary>
+    private static void ProjectOutput(MainWindow w, AppSettings settings, ProjectStore store)
+    {
+        var project = (Project)((ListBox)w.FindName("ProjectList")).SelectedItem;
+        var list = (ListBox)w.FindName("EntryList");
+        var tabs = (ListBox)w.FindName("Tabs");
+        var order = (ComboBox)w.FindName("OrderBox");
+        var box = (TextBox)w.FindName("DescriptionBox");
+        var view = (EditorView)w.FindName("Editor");
+        string Ids() => string.Join(",", list.Items.Cast<CaptureEntry>().Select(x => x.Id));
+
+        // 説明は画像ごとに分かれ、元に戻しても別の画像の説明は出ない
+        const string text = "説明A\r\n二行目";
+        var a = view.Session!;
+        box.Text = text;
+        var b = tabs.Items.Cast<EditorSession>().First(x => x != a);
+        tabs.SelectedItem = b;
+        Pump();
+        Check(box.Text == "" && !box.CanUndo && b.Entry.Description == "", "別の画像に説明が残った");
+        tabs.SelectedItem = a;
+        Pump();
+        Check(box.Text == text && a.Dirty, "説明が戻らない");
+        w.SaveAll();
+        Check(store.LoadDocument(a.Entry).Description == text, "説明が保存されない");
+        Shot(w, "description");
+
+        // 新しい順のままでは並べ替えない
+        double Row(int i) { var r = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(i); return r.TranslatePoint(new Point(0, r.ActualHeight / 2), list).Y; }
+        void DragRow(int from, int to)
+        {
+            w.EntryReorder.Press((CaptureEntry)list.Items[from], new Point(30, Row(from)));
+            w.EntryReorder.Move(new Point(30, Row(to)));
+            w.EntryReorder.Release();
+            Pump();
+        }
+        var newest = Ids();
+        DragRow(0, 1);
+        Check(Ids() == newest && ((TextBlock)w.FindName("ToastText")).Text.Contains("出力順"), "新しい順で並べ替わったか、案内が出ない");
+        order.SelectedIndex = 1;
+        Pump();
+        var oldest = Ids();
+        Check(oldest == string.Join(",", newest.Split((char)44).Reverse()), "出力順が撮った順で始まらない");
+        DragRow(0, 1);
+        Check(Ids() == newest && list.SelectedItem == a.Entry, "ドラッグで並べ替わらない");
+        w.EntryReorder.Press((CaptureEntry)list.Items[0], new Point(30, Row(0)));
+        Check(!w.EntryReorder.Move(new Point(33, Row(0) + 3)) && !w.EntryReorder.Release(), "クリックがドラッグになる");
+        list.SelectedItem = list.Items[0];
+        w.EntryReorder.Shift(1);
+        Check(Ids() == oldest, "キーで並べ替わらない");
+        var saved = store.LoadProjects().Single(x => x.Name == project.Name).Data;
+        Check(saved.ShowInOrder && string.Join(",", saved.Order) == oldest, "並び順が保存されない");
+        Shot(w, "ordered");
+
+        // 出力画面
+        var target = Path.Combine(Program._temp, "ui-output");
+        ExportDialog Open()
+        {
+            var x = new ExportDialog(w, project, ProjectStore.InOrder(project, list.Items.Cast<CaptureEntry>()), settings, w.RenderEntry) { ShowActivated = false, Folder = target };
+            x.Show();
+            Pump();
+            return x;
+        }
+        var d = Open();
+        Check(d.Items.Count == 2 && d.Items.All(x => x.Included) && string.Join(",", d.Items.Select(x => x.Entry.Id)) == oldest, "出力画面の並びが違う");
+        d.Slideshow = d.Gif = true;
+        d.Folder = "相対";
+        var run = d.RunAsync();
+        WaitFor(() => run.IsCompleted, 3000);
+        Check(d.Result == null && d.IsVisible, "相対パスへ出力した");
+        Console.WriteLine($"     出力画面の高さ: {d.ActualHeight:0}");
+        Shot(d, "export");
+        d.Folder = target;
+        var check = Descendants<CheckBox>(d.List).First();
+        check.IsChecked = false;
+        check.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        d.List.SelectedItem = d.Items[0];
+        d.Reorder.Shift(1);
+        Check(!d.Items[1].Included && Descendants<TextBlock>(d).Any(t => t.Text == "出力する画像: 1 / 2"), "選んだ数が合わない");
+        run = d.RunAsync();
+        WaitFor(() => run.IsCompleted, 10000);
+        Check(d.Result != null && !d.IsVisible, "出力が終わっても閉じない");
+        var expected = w.RenderEntry(d.Items[0].Entry);
+        var actual = ImageFiles.Load(Directory.GetFiles(Path.Combine(d.Result!, "images")).Single());
+        byte[] Pixels(BitmapSource i) { var px = new byte[i.PixelWidth * i.PixelHeight * 4]; ImageProcessor.ToBgr32(i).CopyPixels(px, i.PixelWidth * 4, 0); return px; }
+        Check(Pixels(expected).SequenceEqual(Pixels(actual)) && File.Exists(Path.Combine(d.Result!, "animation.gif")), "図形を反映した画像か GIF が出力されない");
+        w.FinishExport(project, d, d.Result!);
+        Check(Ids() == newest && project.Data.OutputExcluded.Single() == d.Items[1].Entry.Id && settings is { ExportGif: true } && settings.LastProjectExportFolder == target, "出力の選択が残らない");
+        var again = Open();
+        Check(!again.Items[1].Included && again.Items[0].Included && again.Gif, "前回の選択で開かない");
+        // 出力できない理由は、その画面に出る
+        File.WriteAllText(Path.Combine(Program._temp, "file"), "");
+        again.Folder = Path.Combine(Program._temp, "file", "x");
+        run = again.RunAsync();
+        WaitFor(() => run.IsCompleted, 3000);
+        Check(again.Result == null && again.IsVisible && Descendants<TextBlock>(again).Any(t => t.Text.StartsWith("出力できませんでした")), "失敗を知らせない");
+        again.Close();
+
+        // 実際と同じモーダル表示: ボタンで出力すると OK で閉じ、出力中のキャンセルは出力だけを止める
+        bool? Modal(bool cancel, out ExportDialog dialog)
+        {
+            int folders = Directory.GetFileSystemEntries(target).Length;
+            ExportDialog x = null!;
+            x = new ExportDialog(w, project, ProjectStore.InOrder(project, list.Items.Cast<CaptureEntry>()), settings, entry =>
+            {
+                if (cancel) x.Close();
+                return w.RenderEntry(entry);
+            }) { ShowActivated = false, Folder = target };
+            bool stopped = false;
+            x.ContentRendered += async (_, _) =>
+            {
+                Descendants<Button>(x).Single(b => b.Content is "出力する").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                if (!cancel) return;
+                await Task.Delay(1000);
+                stopped = x.IsVisible && x.Result == null && Descendants<TextBox>(x).All(b => b.IsEnabled);
+                x.Close();
+            };
+            var result = x.ShowDialog();
+            dialog = x;
+            Check(!cancel || stopped, "出力中のキャンセルで画面が閉じたか、操作できないまま");
+            Check(Directory.GetFileSystemEntries(target).Length == folders + (cancel ? 0 : 1), "出力したフォルダの数が違う");
+            return result;
+        }
+        Check(Modal(false, out var done) == true && Directory.Exists(done.Result), "出力後に OK で閉じない");
+        Check(Modal(true, out _) != true, "中止が成功扱いになる");
     }
 
     private static void Settings(MainWindow owner)

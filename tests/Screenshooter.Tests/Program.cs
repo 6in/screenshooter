@@ -9,7 +9,7 @@ using Screenshooter.Services;
 
 namespace Screenshooter.Tests;
 
-internal static class Program
+internal static partial class Program
 {
     private static int _failed;
     internal static string _temp = "";
@@ -32,6 +32,8 @@ internal static class Program
                 GuideShot.Save(folder, _temp);
                 return 0;
             }
+            if (args is ["--part", "core" or "screen"]) _part = args[1];
+            else if (args.Length > 0) { Console.WriteLine("使い方が違います: " + string.Join(' ', args)); return 2; }
             Test("無編集の出力は元画像と画素が一致する", UneditedIsIdentical);
             Test("プロジェクト配下に画像フォルダができる", FolderLayout);
             Test("プロジェクト名の検証", ProjectNames);
@@ -50,18 +52,25 @@ internal static class Program
             Test("Undo / Redo", UndoRedo);
             Test("PNG / JPEG の保存", Export);
             Test("ホットキーの解析", Hotkeys);
-            Test("Win+Shift+S を Windows より先に受け取る", WinHotkey);
+            Test("Win+Shift+S を Windows より先に受け取る", WinHotkey, true);
             Test("画像と図形の複製", DuplicateImage);
             Test("画像の貼り付け", PasteImage);
-            Test("編集画面の操作と表示", UiTest.Run);
+            Test("画像の説明と並び順", DescriptionAndOrder);
+            Test("プロジェクトの出力", ExportProject);
+            Test("アニメ GIF", Gif);
+            Test("編集画面の操作と表示", UiTest.Run, true);
         }
         finally { Directory.Delete(_temp, true); }
         Console.WriteLine(_failed == 0 ? "\nすべて成功" : $"\n{_failed} 件失敗");
         return _failed == 0 ? 0 : 1;
     }
 
-    private static void Test(string name, Action body)
+    /// <summary>--part core は画面やキー入力を使わないもの、--part screen は使うもの。別々のプロセスで同時に実行できる。</summary>
+    private static string? _part;
+
+    private static void Test(string name, Action body, bool screen = false)
     {
+        if (_part != null && _part != (screen ? "screen" : "core")) return;
         try { body(); Console.WriteLine("OK   " + name); }
         catch (Exception ex) { _failed++; Console.WriteLine($"FAIL {name}\n     {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}"); }
     }

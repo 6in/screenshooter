@@ -27,6 +27,15 @@ public sealed class ProjectData
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public List<string> OpenTabs { get; set; } = [];
     public string? ActiveTab { get; set; }
+
+    /// <summary>出力する順に並べた画像の ID。ここにない画像は、撮った順で最後に続く。</summary>
+    public List<string> Order { get; set; } = [];
+    /// <summary>一覧も出力する順で表示する。false は新しい順。</summary>
+    public bool ShowInOrder { get; set; }
+    /// <summary>出力から外した画像の ID。</summary>
+    public List<string> OutputExcluded { get; set; } = [];
+    /// <summary>出力する文書の見出し。null はプロジェクト名。</summary>
+    public string? OutputHeading { get; set; }
 }
 
 public sealed class Project(string folder, ProjectData data) : INotifyPropertyChanged
@@ -45,7 +54,7 @@ public sealed class Project(string folder, ProjectData data) : INotifyPropertyCh
 }
 
 /// <summary>画像フォルダ1つ。</summary>
-public sealed class CaptureEntry(Project project, string id, string title, DateTime createdAt) : INotifyPropertyChanged
+public sealed class CaptureEntry(Project project, string id, string title, DateTime createdAt, string description = "") : INotifyPropertyChanged
 {
     private BitmapSource? _thumbnail;
     private string _title = title;
@@ -64,6 +73,8 @@ public sealed class CaptureEntry(Project project, string id, string title, DateT
         get => _title;
         set { _title = value; Raise(nameof(Title)); }
     }
+
+    public string Description { get; set; } = description;
 
     public BitmapSource? Thumbnail
     {
@@ -131,6 +142,8 @@ public sealed class ProjectStore
             {
                 data = JsonSerializer.Deserialize<ProjectData>(File.ReadAllText(file), JsonDefaults.Options) ?? new();
                 data.OpenTabs ??= [];
+                data.Order ??= [];
+                data.OutputExcluded ??= [];
             }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
             {
@@ -192,18 +205,27 @@ public sealed class ProjectStore
             if (id.StartsWith('.')) continue;
             var docPath = Path.Combine(dir, "document.json");
             if (!File.Exists(docPath) || !File.Exists(Path.Combine(dir, "original.png"))) continue;
-            string title = "（読み込めません）" + id;
+            string title = "（読み込めません）" + id, description = "";
             DateTime created = Directory.GetCreationTime(dir);
             try
             {
                 var doc = CaptureDocument.FromJson(File.ReadAllText(docPath));
                 title = doc.Title;
+                description = doc.Description ?? "";
                 created = doc.CreatedAt;
             }
             catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or UnauthorizedAccessException) { }
-            list.Add(new CaptureEntry(project, id, title, created));
+            list.Add(new CaptureEntry(project, id, title, created, description));
         }
         return [.. list.OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id)];
+    }
+
+    /// <summary>出力する順に並べる。</summary>
+    public static List<CaptureEntry> InOrder(Project project, IEnumerable<CaptureEntry> entries)
+    {
+        var index = new Dictionary<string, int>();
+        foreach (var id in project.Data.Order) index.TryAdd(id, index.Count);
+        return [.. entries.OrderBy(e => index.GetValueOrDefault(e.Id, int.MaxValue)).ThenBy(e => e.CreatedAt).ThenBy(e => e.Id)];
     }
 
     /// <summary>キャプチャ画像から新しい画像フォルダを作る。</summary>
@@ -294,7 +316,7 @@ public sealed class ProjectStore
             try { Directory.Delete(temp, true); } catch (Exception) { }
             throw;
         }
-        return new CaptureEntry(project, id, doc.Title, doc.CreatedAt);
+        return new CaptureEntry(project, id, doc.Title, doc.CreatedAt, doc.Description ?? "");
     }
 
     public CaptureDocument LoadDocument(CaptureEntry e) => CaptureDocument.FromJson(File.ReadAllText(e.DocumentPath));

@@ -15,6 +15,15 @@ public sealed class AppSettings
     public bool HidePrintScreenNotice { get; set; }
     public string? LastProject { get; set; }
     public string? LastExportFolder { get; set; }
+    /// <summary>プロジェクトの出力で、前回選んだ内容。</summary>
+    public string? LastProjectExportFolder { get; set; }
+    public bool ExportHtml { get; set; } = true;
+    public bool ExportMarkdown { get; set; } = true;
+    public bool ExportSlideshow { get; set; }
+    public bool ExportGif { get; set; }
+    /// <summary>スライドショーと GIF で、1枚を表示する秒数。</summary>
+    public double ExportSeconds { get; set; } = 2;
+    public bool OpenAfterExport { get; set; } = true;
     /// <summary>次に描く図形の色や線幅。</summary>
     public ShapeItem Style { get; set; } = new();
 

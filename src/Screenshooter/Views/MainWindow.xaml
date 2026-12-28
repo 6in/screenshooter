@@ -101,6 +101,7 @@
                 <RowDefinition Height="1*" MinHeight="90"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="2.4*" MinHeight="120"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <DockPanel Margin="4,0,0,6">
                 <Button x:Name="NewProjectButton" DockPanel.Dock="Right" Style="{StaticResource Bar}" Margin="0" Click="NewProject_Click" ToolTip="新しいプロジェクト">
@@ -114,24 +115,36 @@
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <DockPanel>
+                            <Button DockPanel.Dock="Right" Click="ProjectMenu_Click" Focusable="False" Padding="6,4" Margin="4,-3,-4,-3" Background="Transparent" BorderThickness="0"
+                                    ToolTip="プロジェクトの操作" AutomationProperties.Name="{Binding Name, StringFormat={}{0} の操作}">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE712;" Foreground="#5B6472"/>
+                            </Button>
                             <TextBlock Style="{StaticResource Glyph}" Text="&#xE8B7;" Foreground="#5B6472"/>
                             <TextBlock Text="{Binding Name}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
                         </DockPanel>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
                 <ListBox.ContextMenu>
-                    <ContextMenu>
+                    <ContextMenu Closed="ProjectMenu_Closed">
                         <MenuItem Header="名前を変更…" Click="RenameProject_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE8AC;"/></MenuItem.Icon></MenuItem>
+                        <MenuItem Header="プロジェクトを出力…" Click="ExportProject_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xEDE1;"/></MenuItem.Icon></MenuItem>
                         <MenuItem Header="フォルダを開く" Click="OpenProjectFolder_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE838;"/></MenuItem.Icon></MenuItem>
                         <Separator/>
                         <MenuItem Header="ごみ箱へ移動…" Click="DeleteProject_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE74D;"/></MenuItem.Icon></MenuItem>
                     </ContextMenu>
                 </ListBox.ContextMenu>
             </ListBox>
-            <TextBlock x:Name="EntryHeader" Grid.Row="2" Text="画像" FontWeight="SemiBold" Margin="4,12,0,6"/>
+            <DockPanel Grid.Row="2" Margin="4,10,0,6">
+                <ComboBox x:Name="OrderBox" DockPanel.Dock="Right" Width="112" SelectionChanged="Order_Changed" Focusable="False"
+                          ToolTip="一覧の並べ方。「出力順」では、ドラッグか Alt+↑↓ で並べ替えられます">
+                    <ComboBoxItem Content="新しい順"/>
+                    <ComboBoxItem Content="出力順"/>
+                </ComboBox>
+                <TextBlock x:Name="EntryHeader" Text="画像" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </DockPanel>
             <ListBox x:Name="EntryList" Grid.Row="3" Background="Transparent" BorderThickness="0" Padding="0"
                      ItemContainerStyle="{StaticResource FlatItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     PreviewMouseLeftButtonUp="EntryList_MouseUp" KeyDown="EntryList_KeyDown">
+                     KeyDown="EntryList_KeyDown">
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <DockPanel>
@@ -157,6 +170,10 @@
                     </ContextMenu>
                 </ListBox.ContextMenu>
             </ListBox>
+            <Button x:Name="ExportProjectButton" Grid.Row="4" Margin="0,8,0,0" HorizontalAlignment="Stretch" Click="ExportProject_Click"
+                    ToolTip="プロジェクトの画像を、HTML や Markdown の文書と一緒に出力">
+                <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xEDE1;"/><TextBlock Style="{StaticResource IconText}" Text="プロジェクトを出力…"/></StackPanel>
+            </Button>
         </Grid>
         <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Center" Background="Transparent"/>
 
@@ -337,6 +354,16 @@
                             </StackPanel>
                             <TextBlock x:Name="PropHint" VerticalAlignment="Center" Foreground="#6B7280"/>
                         </WrapPanel>
+                        <!-- 画像の説明 -->
+                        <DockPanel DockPanel.Dock="Bottom" Margin="12,8,12,10">
+                            <TextBlock Style="{StaticResource PropLabel}" Text="説明" VerticalAlignment="Top" Margin="0,7,10,0"/>
+                            <Grid>
+                                <TextBox x:Name="DescriptionBox" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="104" MaxLength="10000" VerticalScrollBarVisibility="Auto"
+                                         TextChanged="Description_Changed" AutomationProperties.Name="画像の説明"/>
+                                <TextBlock x:Name="DescriptionHint" Text="プロジェクトを出力するときに、この画像と一緒に載せる文章" Foreground="#6B7280"
+                                           Margin="12,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
+                        </DockPanel>
                         <editing:EditorView x:Name="Editor"/>
                     </DockPanel>
                     <StackPanel x:Name="EmptyView" HorizontalAlignment="Center" VerticalAlignment="Center">

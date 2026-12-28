@@ -40,6 +40,8 @@ public partial class MainWindow : Window
     /// <summary>画像に含めるカーソルを取得する処理。テストでは位置を固定したものに差し替える。</summary>
     internal Func<ScreenCursor?> ReadCursor { get; set; } = ScreenCursor.Current;
 
+    internal ListReorder<CaptureEntry> EntryReorder { get; }
+
     private bool _exiting;
 
     private Project? CurrentProject => ProjectList.SelectedItem as Project;
@@ -55,6 +57,8 @@ public partial class MainWindow : Window
 
         ProjectList.ItemsSource = _projects;
         EntryList.ItemsSource = _entries;
+        EntryReorder = new ListReorder<CaptureEntry>(EntryList, _entries, CanReorder, SaveOrder);
+        EntryList.PreviewMouseLeftButtonUp += EntryList_MouseUp; // 並べ替えのドラッグでは開かないよう、後から登録する
         if (settings.Style.CursorSize <= 0) settings.Style.CursorSize = ScreenCursor.CurrentSize(); // 最初は画面と同じ大きさ
         Editor.Canvas.ShapeStyle = settings.Style;
         FontBox.ItemsSource = Fonts.SystemFontFamilies.Select(DisplayFontName).Distinct().Order().ToList();
@@ -225,18 +229,85 @@ public partial class MainWindow : Window
 
     private void ReloadEntries(Project project)
     {
+        _loading = true;
+        OrderBox.SelectedIndex = project.Data.ShowInOrder ? 1 : 0;
+        _loading = false;
         _entries.Clear();
         try
         {
             // 開いているタブがあれば同じ Entry を使い、名前やサムネイルの更新を一覧にも反映する
             var open = _sessions.TryGetValue(project, out var tabs) ? tabs.ToDictionary(t => t.Entry.Id, t => t.Entry) : [];
-            foreach (var x in _store.LoadEntries(project)) _entries.Add(open.GetValueOrDefault(x.Id, x));
+            var list = _store.LoadEntries(project).Select(x => open.GetValueOrDefault(x.Id, x)).ToList();
+            foreach (var x in project.Data.ShowInOrder ? ProjectStore.InOrder(project, list) : list) _entries.Add(x);
         }
         catch (Exception ex) when (IsFileError(ex)) { Status.Text = "画像の一覧を読み込めません: " + ex.Message; }
         UpdateEntryHeader();
     }
 
     private void UpdateEntryHeader() => EntryHeader.Text = $"画像（{_entries.Count}）";
+
+    /// <summary>新しい画像を一覧に加える。出力順では最後か、複製元のすぐ後に置く。</summary>
+    private void AddEntry(CaptureEntry entry, CaptureEntry? after = null)
+    {
+        bool ordered = entry.Project.Data.ShowInOrder;
+        int source = after == null ? -1 : _entries.IndexOf(after);
+        _entries.Insert(!ordered ? 0 : source >= 0 ? source + 1 : _entries.Count, entry);
+        if (ordered) SaveOrder();
+        UpdateEntryHeader();
+        EntryList.ScrollIntoView(entry);
+    }
+
+    private void Order_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || CurrentProject is not { } p) return;
+        p.Data.ShowInOrder = OrderBox.SelectedIndex == 1;
+        ReloadEntries(p);
+        SelectCurrentEntry();
+        SaveTabs();
+    }
+
+    private bool CanReorder()
+    {
+        if (CurrentProject?.Data.ShowInOrder == true) return true;
+        Notify("並べ替えるには、一覧の並べ方を「出力順」にしてください。", false);
+        return false;
+    }
+
+    private void SaveOrder()
+    {
+        if (CurrentProject is not { } p) return;
+        p.Data.Order = [.. _entries.Select(x => x.Id)];
+        SelectCurrentEntry();
+        SaveTabs();
+    }
+
+    private void SelectCurrentEntry() => EntryList.SelectedItem = _current == null ? null : _entries.FirstOrDefault(x => x.Id == _current.Entry.Id);
+
+    private void ExportProject_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentProject is not { } p) return;
+        Editor.CommitText();
+        Editor.Canvas.AbortGesture();
+        if (_entries.Count == 0) { Notify("出力する画像がありません。", false); return; }
+        var d = new ExportDialog(this, p, ProjectStore.InOrder(p, _entries), _settings, RenderEntry);
+        if (d.ShowDialog() != true || d.Result is not { } folder) return;
+        FinishExport(p, d, folder);
+        if (d.OpenAfter) OpenFolder(folder);
+    }
+
+    internal void FinishExport(Project p, ExportDialog d, string folder)
+    {
+        d.Remember(_settings);
+        SaveSettings();
+        ReloadEntries(p);
+        SelectCurrentEntry();
+        SaveTabs();
+        Notify("プロジェクトを出力しました。");
+        Status.Text = "出力しました: " + folder;
+    }
+
+    /// <summary>開いている画像は、まだ保存していない編集まで含める。</summary>
+    internal System.Windows.Media.Imaging.BitmapSource RenderEntry(CaptureEntry entry) => (FindSession(entry) ?? new EditorSession(_store, entry)).Render();
 
     private void NewProject_Click(object sender, RoutedEventArgs e)
     {
@@ -248,6 +319,25 @@ public partial class MainWindow : Window
             _projects.Add(p);
             ProjectList.SelectedItem = p;
         });
+    }
+
+    /// <summary>操作は選択中のプロジェクトに対して行うので、ボタンのあるプロジェクトを選んでから開く。</summary>
+    private void ProjectMenu_Click(object sender, RoutedEventArgs e)
+    {
+        var button = (Button)sender;
+        ProjectList.SelectedItem = button.DataContext;
+        var menu = ProjectList.ContextMenu;
+        menu.PlacementTarget = button;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    /// <summary>右クリックでは、これまでどおりマウスの位置に出す。</summary>
+    private void ProjectMenu_Closed(object sender, RoutedEventArgs e)
+    {
+        var menu = (ContextMenu)sender;
+        menu.ClearValue(ContextMenu.PlacementTargetProperty);
+        menu.ClearValue(ContextMenu.PlacementProperty);
     }
 
     private void RenameProject_Click(object sender, RoutedEventArgs e)
@@ -372,8 +462,7 @@ public partial class MainWindow : Window
             Editor.CommitText();
             if (FindSession(entry) is { Dirty: true } s) s.Save(); // 直前の編集まで複製に含める
             var copy = _store.DuplicateCapture(entry);
-            _entries.Insert(0, copy);
-            UpdateEntryHeader();
+            AddEntry(copy, entry);
             OpenEntry(copy);
             FindSession(copy)?.Save(); // サムネイルを作る
             Status.Text = $"「{entry.Title}」を複製しました。";
@@ -468,7 +557,12 @@ public partial class MainWindow : Window
         }
         _current = s;
         Editor.Session = s;
-        EntryList.SelectedItem = s == null ? null : _entries.FirstOrDefault(x => x.Id == s.Entry.Id);
+        SelectCurrentEntry();
+        _loading = true;
+        DescriptionBox.Text = s?.Entry.Description ?? "";
+        DescriptionBox.IsUndoEnabled = false; // 前の画像の説明まで元に戻せないよう、履歴を消す
+        DescriptionBox.IsUndoEnabled = true;
+        _loading = false;
         UpdateTitle();
         UpdateEditorState();
         UpdateProperties();
@@ -569,8 +663,7 @@ public partial class MainWindow : Window
             try
             {
                 var entry = _store.CreateCapture(project, result.Image, result.Title);
-                _entries.Insert(0, entry);
-                UpdateEntryHeader();
+                AddEntry(entry);
                 OpenEntry(entry);
                 FindSession(entry)?.Save(); // サムネイルを作る
                 hidden = false;
@@ -794,6 +887,15 @@ public partial class MainWindow : Window
         if (_current is not { } s) return;
         var d = new ResizeDialog(this, s.Doc);
         if (d.ShowDialog() == true) s.Edit(() => s.Doc.SetOutputSize(d.ResultWidth, d.ResultHeight));
+    }
+
+    private void Description_Changed(object sender, TextChangedEventArgs e)
+    {
+        DescriptionHint.Visibility = DescriptionBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_loading || _current is not { } s) return;
+        s.Describe(DescriptionBox.Text);
+        _autoSave.Stop();
+        _autoSave.Start();
     }
 
     private void Gray_Changed(object sender, SelectionChangedEventArgs e)

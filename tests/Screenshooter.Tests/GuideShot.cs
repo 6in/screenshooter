@@ -59,6 +59,28 @@ internal static class GuideShot
             d.Shapes.Add(new() { Kind = ShapeKind.Text, X1 = 690, Y1 = 220, X2 = 690, Y2 = 220, Text = "⚠️ 要確認", FontSize = 26, Fill = White });
             d.Shapes.Add(new() { Kind = ShapeKind.Text, X1 = 540, Y1 = 396, X2 = 540, Y2 = 396, Text = "保存できたら完了 🎉👍", FontSize = 28, Stroke = Blue, Fill = White });
         });
+        var steps = store.CreateProject("お客様の登録手順");
+        ReadmeShot.Add(store, steps, "お名前を入力", customer, d =>
+        {
+            d.Description = "お客様情報の画面を開き、お名前を入力します。";
+            d.Shapes.Add(new() { Kind = ShapeKind.Rectangle, X1 = 366, Y1 = 124, X2 = 874, Y2 = 192, StrokeWidth = 5 });
+            d.Shapes.Add(new() { Kind = ShapeKind.Step, X1 = 236, Y1 = 158, Number = 1, FontSize = 26 });
+        });
+        ReadmeShot.Add(store, steps, "連絡先を入力", customer, d =>
+        {
+            d.Description = "メールと電話番号を入力します。\n- メールは確認の連絡に使います\n- 電話番号は省略できます";
+            d.Shapes.Add(new() { Kind = ShapeKind.Rectangle, X1 = 366, Y1 = 204, X2 = 874, Y2 = 352, StrokeWidth = 5 });
+            d.Shapes.Add(new() { Kind = ShapeKind.Step, X1 = 236, Y1 = 278, Number = 2, FontSize = 26 });
+        });
+        ReadmeShot.Add(store, steps, "保存する", customer, d =>
+        {
+            d.Description = "最後に保存を押すと、登録が完了します。";
+            d.Shapes.Add(new() { Kind = ShapeKind.Ellipse, X1 = 352, Y1 = 378, X2 = 548, Y2 = 458, StrokeWidth = 5 });
+            d.Shapes.Add(new() { Kind = ShapeKind.Step, X1 = 326, Y1 = 418, Number = 3, FontSize = 26 });
+            d.Shapes.Add(new() { Kind = ShapeKind.Cursor, X1 = 470, Y1 = 422, Cursor = CursorShape.Hand, CursorSize = 60 });
+        });
+        steps.Data.ActiveTab = steps.Data.OpenTabs[1];
+        store.SaveProject(steps);
         project.Data.ActiveTab = project.Data.OpenTabs[0];
         store.SaveProject(project);
 
@@ -126,6 +148,30 @@ internal static class GuideShot
             var settings = new AppSettings { RootFolder = @"C:\Users\sample\Screenshooter" };
             SaveDialog(new SettingsDialog(w, settings), "settings");
             SaveDialog(new ResizeDialog(w, s.Doc), "resize");
+
+            var entries = ProjectStore.InOrder(steps, store.LoadEntries(steps));
+            foreach (var entry in entries)
+            {
+                var opened = new EditorSession(store, entry);
+                _ = opened.BaseImage; // 読み込んでおくと、サムネイルも作られる
+                opened.Save();
+            }
+            BitmapSource Render(CaptureEntry entry) => new EditorSession(store, entry).Render();
+            SaveDialog(new ExportDialog(w, steps, entries, settings, Render) { Folder = @"C:\Users\sample\Documents", Slideshow = true, Gif = true }, "export");
+
+            // 出力の見本。GIF はそのまま、HTML は Edge で表示した画面を載せる。指定があればフォルダごと残す
+            var output = ProjectExporter.ExportAsync(new ExportRequest(steps.Name, steps.Name, entries, temp, true, true, true, true), Render);
+            UiTest.WaitFor(() => output.IsCompleted, 20000);
+            File.Copy(Path.Combine(output.Result, "animation.gif"), Path.Combine(folder, "animation.gif"), true);
+            SavePage(Path.Combine(output.Result, "index.html"), 1000, 960, temp, "export-html");
+            SavePage(Path.Combine(output.Result, "slideshow.html"), 1000, 760, temp, "export-slideshow");
+            if (Environment.GetEnvironmentVariable("SCREENSHOOTER_SAMPLE_OUTPUT") is { Length: > 0 } sample) Directory.Move(output.Result, sample);
+
+            var projects = (ListBox)w.FindName("ProjectList");
+            projects.SelectedItem = projects.Items.Cast<Project>().Single(x => x.Name == steps.Name);
+            ((ComboBox)w.FindName("OrderBox")).SelectedIndex = 1;
+            UiTest.WaitFor(() => ((Border)w.FindName("Toast")).Opacity == 0, 4000);
+            SavePart(w, (FrameworkElement)w.Content, "description");
         }
         finally
         {
@@ -284,6 +330,21 @@ internal static class GuideShot
             dc.DrawImage(image, all);
         }), name);
         d.Close();
+    }
+
+    /// <summary>HTML を、画面を出さない Edge で表示して保存する。利用者のブラウザーとは別の設定で動かす。</summary>
+    private static void SavePage(string file, int width, int height, string temp, string name)
+    {
+        var edge = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe");
+        if (!File.Exists(edge)) { Console.WriteLine($"Edge がないため {name} は撮り直していません"); return; }
+        var shot = Path.Combine(temp, name + ".png");
+        using var p = System.Diagnostics.Process.Start(edge,
+        [
+            "--headless=new", "--disable-gpu", "--no-first-run", "--hide-scrollbars", "--user-data-dir=" + Path.Combine(temp, "edge-" + name),
+            $"--window-size={width},{height}", "--virtual-time-budget=2500", "--screenshot=" + shot, new Uri(file).AbsoluteUri,
+        ]);
+        if (!p.WaitForExit(30000)) { p.Kill(true); throw new TimeoutException("Edge が終わらない"); }
+        Write(ImageFiles.Load(shot), name);
     }
 
     private static void SaveSet(string name, Int32Rect part, BitmapSource source, IEnumerable<(string Title, Action<CaptureDocument> Edit)> items)

@@ -119,6 +119,8 @@ public sealed class CaptureDocument
 
     public int Version { get; set; } = CurrentVersion;
     public string Title { get; set; } = "";
+    /// <summary>画像の説明。プロジェクトの出力で、画像と一緒に載せる。</summary>
+    public string? Description { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public int ImageWidth { get; set; }
     public int ImageHeight { get; set; }
