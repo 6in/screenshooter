@@ -28,6 +28,8 @@ internal static partial class Program
             if (title != null) s.Rename(title);
             if (description != null) s.Describe(description);
         }
+        public (string Inbox, string Root)? AgentFolders { get; set; }
+        public CaptureEntry AgentAdd(Project project, BitmapSource image, string title, string? description) => store.CreateCapture(project, image, title, description);
         public bool IsTypingDescription(EditorSession session) => Typing;
         public void AgentNotify(string text, bool changed) => Notified = text;
     }
@@ -235,6 +237,92 @@ internal static partial class Program
         Check(IsError(call("set_image_text", "\"title\":\" \"")) && IsError(call("set_image_text", "\"title\":\"a\\nb\"")) && IsError(call("set_image_text", "")), "使えない名前を断らない");
     }
 
+    private static void AgentAddsImages()
+    {
+        var user = ProjectStore.CurrentUser;
+        var (host, _, call) = NewAgent(Solid(Colors.White));
+        var root = Path.GetDirectoryName(host.Projects[0].Folder)!;
+        var inbox = root + "-inbox";
+        Directory.CreateDirectory(Path.Combine(inbox, "sub"));
+        int Count() => host.AgentEntries(host.Projects[1]).Count;
+        JsonObject Add(string file, string more = "") => call("add_image", $"\"file\":{JsonValue.Create(file)!.ToJsonString()}{more}");
+        void Refused(string file, string reason)
+        {
+            int before = Count();
+            var r = Add(file);
+            Check(IsError(r) && ReplyText(r).Contains(reason) && Count() == before, $"断らないか、理由が違う: {file}: {ReplyText(r)}");
+        }
+        try
+        {
+            ProjectStore.CurrentUser = () => "今の 利用者";
+            var shot = Path.Combine(inbox, "ログイン画面.png");
+            ImageFiles.SavePng(Noise(320, 200), shot);
+            File.SetLastWriteTime(shot, new DateTime(2020, 1, 1));
+
+            // 許可するまで使えず、置き場所も知らせない
+            Refused(shot, "許可されていません");
+            Check(Info(call("list_projects", ""))["inboxFolder"] == null, "許可していないのに場所が渡った");
+            host.AgentFolders = (inbox, root);
+            Check((string)Info(call("list_projects", ""))["inboxFolder"]! == inbox, "置き場所を知らせない");
+
+            // 画素はそのまま。日時は受け取った時点、撮影者は今のユーザー
+            var start = DateTime.Now;
+            var info = Info(Add(shot));
+            var added = host.AgentEntries(host.Projects[1]).Single(e => e.Id == (string)info["image"]!);
+            Check(SameRgb(Px(ImageFiles.Load(added.OriginalPath)), Px(Noise(320, 200))) && added.Title == "ログイン画面" && File.Exists(shot), "追加した画像か名前が違う");
+            Check(added.CreatedAt >= start.AddSeconds(-1) && added.CreatedAt <= DateTime.Now && EvidenceBand.Describe(added) is var band && band.Time.StartsWith("撮影日時: " + added.CreatedAt.ToString("yyyy/MM/dd HH:mm:ss")) && band.User == "撮影者: 今の 利用者", "撮影情報が違う");
+            info = Info(Add(@"sub\..\ログイン画面.png", ",\"title\":\"手順1\",\"description\":\"一行目\\n二行目\""));
+            added = host.AgentEntries(host.Projects[1]).Single(e => e.Id == (string)info["image"]!);
+            Check(added.Title == "手順1" && added.Description == "一行目\r\n二行目", "名前か説明が入らない");
+            Check(!IsError(call("get_image", $"\"image\":\"{added.Id}\"")), "追加した画像を見られない");
+            Check(IsError(Add(shot, ",\"project\":\"秘密\"")) && IsError(Add(shot, ",\"title\":\"a\\nb\"")), "公開していないプロジェクトか、使えない名前を断らない");
+
+            // 透明な部分は白、JPEG は向きの情報どおりに回す
+            var clear = BitmapSource.Create(2, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 0, 0, 255, 0, 0, 0, 255, 255 }, 8);
+            ImageFiles.SavePng(clear, Path.Combine(inbox, "clear.png"));
+            BitmapSource Original(JsonObject r) => ImageFiles.Load(host.AgentEntries(host.Projects[1]).Single(e => e.Id == (string)Info(r)["image"]!).OriginalPath);
+            var flat = Original(Add("clear.png"));
+            Check(At(flat, 0, 0) == Colors.White && At(flat, 1, 0) == Color.FromRgb(255, 0, 0), "透明な部分が白にならない");
+            var meta = new BitmapMetadata("jpg");
+            meta.SetQuery("/app1/ifd/{ushort=274}", (ushort)6);
+            var jpeg = new JpegBitmapEncoder { QualityLevel = 95 };
+            jpeg.Frames.Add(BitmapFrame.Create(Solid(Colors.Green, 120, 80), null, meta, null));
+            using (var f = File.Create(Path.Combine(inbox, "photo.jpg"))) jpeg.Save(f);
+            Check(Original(Add("photo.jpg")) is { PixelWidth: 80, PixelHeight: 120 }, "JPEG の向きが違う");
+
+            // フォルダの外、リンクの先、画像でないもの
+            var outside = Path.Combine(root + "-outside");
+            Directory.CreateDirectory(outside);
+            ImageFiles.SavePng(Noise(), Path.Combine(outside, "x.png"));
+            ImageFiles.SavePng(Noise(), Path.Combine(root + "-inbox2.png"));
+            var secret = host.AgentEntries(host.Projects[0])[0].OriginalPath;
+            foreach (var f in new[] { secret, Path.Combine(outside, "x.png"), @"..\" + Path.GetFileName(outside) + @"\x.png", root + "-inbox2.png", @"\\localhost\c$\x.png", @"\\?\" + shot, inbox, "ログイン画面.png:a" })
+                Refused(f, "中の画像だけ");
+            var link = Path.Combine(inbox, "link");
+            using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{outside}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!) p.WaitForExit();
+            Check(File.Exists(Path.Combine(link, "x.png")), "確認用のリンクを作れない");
+            Refused(@"link\x.png", "中の画像だけ");
+            Directory.Delete(link);
+            Refused("ない.png", "見つかりません");
+            Refused("", "場所を指定"); Check(IsError(Add("CON")) && IsError(Add("NUL.png")), "機器の名前を断らない");
+            File.WriteAllText(Path.Combine(inbox, "text.png"), "これは画像ではありません");
+            Refused("text.png", "PNG と JPEG");
+            File.WriteAllBytes(Path.Combine(inbox, "broken.png"), File.ReadAllBytes(shot)[..40]);
+            Refused("broken.png", "読めません");
+            using (File.Open(shot, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) Refused(shot, "開けません");
+            var wide = new PngBitmapEncoder();
+            wide.Frames.Add(BitmapFrame.Create(BitmapSource.Create(CaptureDocument.MaxOutputSide + 1, 1, 96, 96, PixelFormats.Gray8, null, new byte[CaptureDocument.MaxOutputSide + 1], CaptureDocument.MaxOutputSide + 1)));
+            using (var f = File.Create(Path.Combine(inbox, "wide.png"))) wide.Save(f);
+            Refused("wide.png", "大きすぎ");
+
+            // 保存先と重なるフォルダは使えない
+            Check(AgentInbox.Problem(inbox, root) == null && AgentInbox.Problem(root, root) != null && AgentInbox.Problem(host.Projects[0].Folder, root) != null && AgentInbox.Problem(Path.GetDirectoryName(root)!, root) != null, "保存先との重なりの判定が違う");
+            host.AgentFolders = (root, root);
+            Refused(secret, "重ならない");
+        }
+        finally { ProjectStore.CurrentUser = user; }
+    }
+
     private static void McpProtocol()
     {
         var calls = new List<string>();
@@ -258,7 +346,7 @@ internal static partial class Program
             """{"jsonrpc":"2.0","id":4,"method":"resources/list"}""");
         Check(old.Count == 4 && (string)old[0]["id"]! == "a" && (string)old[0]["result"]!["protocolVersion"]! == "2025-06-18" && old[0]["result"]!["serverInfo"] != null, "initialize の返事が違う");
         var tools = old[1]["result"]!["tools"]!.AsArray();
-        Check(tools.Count == 7 && tools.All(t => (string)t!["inputSchema"]!["type"]! == "object" && t["description"] != null) && old[1]["result"]!["resultType"] == null, "道具の一覧が違う");
+        Check(tools.Count == 8 && tools.All(t => (string)t!["inputSchema"]!["type"]! == "object" && t["description"] != null) && old[1]["result"]!["resultType"] == null, "道具の一覧が違う");
         Check(calls.Single().StartsWith("list_images") && (bool)old[2]["result"]!["isError"]! == false && (int)old[3]["error"]!["code"]! == -32601, "呼び出しか、ない命令の返事が違う");
         Check((string)Talk("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}""")[0]["result"]!["protocolVersion"]! == "2025-11-25", "知らない版への返事が違う");
 

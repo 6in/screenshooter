@@ -18,7 +18,7 @@ public abstract class DialogBase : Window
         Foreground = Brushes.Firebrick, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed,
     };
 
-    protected DialogBase(Window owner, string title, double width)
+    protected DialogBase(Window owner, string title, double width, bool scroll = false)
     {
         Owner = owner;
         Title = title;
@@ -35,7 +35,8 @@ public abstract class DialogBase : Window
             Margin = new Thickness(20),
             Children =
             {
-                Body, _error,
+                // 小さい画面でも、下のボタンが画面の外に出ないようにする
+                scroll ? new ScrollViewer { Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = Math.Max(240, SystemParameters.WorkArea.Height - 150) } : Body, _error,
                 new StackPanel
                 {
                     Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
@@ -255,9 +256,9 @@ public sealed class HotkeyBox : TextBox
 
 public sealed class SettingsDialog : DialogBase
 {
-    private readonly TextBox _root;
+    private readonly TextBox _root, _inbox;
     private readonly HotkeyBox _region, _window;
-    private readonly CheckBox _cursor, _tray, _agents;
+    private readonly CheckBox _cursor, _tray, _agents, _images;
 
     public string RootFolder => _root.Text.Trim();
     public string RegionHotkey => _region.Text;
@@ -265,6 +266,8 @@ public sealed class SettingsDialog : DialogBase
     public bool IncludeCursor => _cursor.IsChecked == true;
     public bool CloseToTray => _tray.IsChecked == true;
     public bool AllowAgents => _agents.IsChecked == true;
+    public bool AllowAgentImages => _images.IsChecked == true;
+    public string AgentInbox => _inbox.Text.Trim();
 
     /// <summary>クリップボードへ文字を書く処理。テストで差し替える。</summary>
     internal Action<string> WriteText { get; set; } = text => Clipboard.SetDataObject(text, true);
@@ -282,7 +285,7 @@ public sealed class SettingsDialog : DialogBase
         },
     }.ToJsonString(new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
-    public SettingsDialog(Window owner, AppSettings s) : base(owner, "設定", 540)
+    public SettingsDialog(Window owner, AppSettings s) : base(owner, "設定", 540, scroll: true)
     {
         _root = new TextBox { Text = s.RootFolder };
         _region = new HotkeyBox(s.RegionHotkey);
@@ -305,20 +308,37 @@ public sealed class SettingsDialog : DialogBase
             return b;
         }
 
-        var browse = new Button { Content = "参照…", Margin = new Thickness(8, 0, 0, 0) };
-        browse.Click += (_, _) =>
+        DockPanel FolderRow(TextBox box, string title)
         {
-            var d = new OpenFolderDialog { Title = "保存先フォルダ" };
-            if (Directory.Exists(RootFolder)) d.InitialDirectory = RootFolder;
-            if (d.ShowDialog(this) == true) _root.Text = d.FolderName;
+            var browse = new Button { Content = "参照…", Margin = new Thickness(8, 0, 0, 0) };
+            browse.Click += (_, _) =>
+            {
+                var d = new OpenFolderDialog { Title = title };
+                if (Directory.Exists(box.Text.Trim())) d.InitialDirectory = box.Text.Trim();
+                if (d.ShowDialog(this) == true) box.Text = d.FolderName;
+            };
+            DockPanel.SetDock(browse, Dock.Right);
+            return new DockPanel { Children = { browse, box } };
+        }
+
+        // AI からの画像の追加。フォルダの欄は、許可したときだけ出す
+        _inbox = new TextBox { Text = s.AgentInbox };
+        _images = new CheckBox { Content = "画像の追加も許可する（ほかの手段で撮った画像）", IsChecked = s.AllowAgentImages, Margin = new Thickness(0, 12, 0, 0) };
+        var inbox = new StackPanel
+        {
+            Margin = new Thickness(24, 0, 0, 0),
+            Children = { Label("受け取り用フォルダ", 8), FolderRow(_inbox, "受け取り用フォルダ"), Note("AI が追加できるのは、この中の PNG と JPEG だけです。関係のない画像は置かないでください。") },
         };
-        var row = new DockPanel();
-        DockPanel.SetDock(browse, Dock.Right);
-        row.Children.Add(browse);
-        row.Children.Add(_root);
+        void UpdateImages()
+        {
+            _images.IsEnabled = AllowAgents;
+            inbox.Visibility = AllowAgents && AllowAgentImages ? Visibility.Visible : Visibility.Collapsed;
+        }
+        foreach (var c in new[] { _agents, _images }) { c.Checked += (_, _) => UpdateImages(); c.Unchecked += (_, _) => UpdateImages(); }
+        UpdateImages();
 
         Body.Children.Add(Label("保存先フォルダ"));
-        Body.Children.Add(row);
+        Body.Children.Add(FolderRow(_root, "保存先フォルダ"));
         Body.Children.Add(Note("変更しても、今の保存先にあるプロジェクトは移動しません。OneDrive などの同期フォルダを選ぶと、モザイクで隠す前の元画像も同期されます。"));
         Body.Children.Add(Label("矩形キャプチャのホットキー（欄を選んでキーを押す）", 18));
         Body.Children.Add(_region.WithPresets());
@@ -339,6 +359,8 @@ public sealed class SettingsDialog : DialogBase
             },
         });
         Body.Children.Add(copied);
+        Body.Children.Add(_images);
+        Body.Children.Add(inbox);
     }
 
     protected override bool Accept()
@@ -348,6 +370,19 @@ public sealed class SettingsDialog : DialogBase
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             return ShowError("保存先を作成できません: " + ex.Message);
+        }
+        if (AllowAgents && AllowAgentImages)
+        {
+            if (!Path.IsPathFullyQualified(AgentInbox)) return ShowError("受け取り用フォルダは C:\\... のような完全なパスで指定してください。");
+            try
+            {
+                Directory.CreateDirectory(AgentInbox);
+                if (Screenshooter.Agent.AgentInbox.Problem(AgentInbox, RootFolder) is { } problem) return ShowError(problem);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                return ShowError("受け取り用フォルダを使えません: " + ex.Message);
+            }
         }
         if (_region.Value is not { } r || _window.Value is not { } w) return ShowError("ホットキーを設定してください。");
         if (!r.IsUsable || !w.IsUsable) return ShowError("ホットキーは PrintScreen、F1～F24、または Ctrl / Alt / Win との組み合わせにしてください。");

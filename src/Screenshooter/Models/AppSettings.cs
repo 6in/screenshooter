@@ -33,11 +33,17 @@ public sealed class AppSettings
     public EvidencePosition Evidence { get; set; }
     /// <summary>AI エージェント（MCP）からの接続を受け付ける。</summary>
     public bool AllowAgents { get; set; }
+    /// <summary>ほかの手段で撮った画像を、AI が追加することも許す。</summary>
+    public bool AllowAgentImages { get; set; }
+    /// <summary>AI が追加できる画像の置き場所。</summary>
+    public string AgentInbox { get; set; } = DefaultInbox;
     /// <summary>次に描く図形の色や線幅。</summary>
     public ShapeItem Style { get; set; } = new();
 
     public static string DefaultRoot =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Screenshooter");
+
+    public static string DefaultInbox => DefaultRoot + "-Inbox";
 
     /// <summary>設定ファイルの置き場所。環境変数で変更できる（動作確認用）。</summary>
     public static string SettingsFolder =>
@@ -61,6 +67,7 @@ public sealed class AppSettings
                 {
                     s.Style ??= new ShapeItem();
                     if (string.IsNullOrWhiteSpace(s.RootFolder)) s.RootFolder = DefaultRoot;
+                    if (string.IsNullOrWhiteSpace(s.AgentInbox)) s.AgentInbox = DefaultInbox;
                     return s;
                 }
             }

@@ -423,6 +423,27 @@ internal static class UiTest
         Shot(w, "agent-projects");
         projects.SelectedItem = project;
         Pump();
+
+        // 画像の追加: 許可するまで断り、許可すると一覧にだけ増える
+        var inbox = store.Root + "-ui-inbox";
+        Directory.CreateDirectory(inbox);
+        ImageFiles.SavePng(Program.Noise(300, 200), Path.Combine(inbox, "shot.png"));
+        settings.AgentInbox = inbox;
+        Check(Program.IsError(Call("add_image", project, "", "\"file\":\"shot.png\"")), "許可していないのに画像を追加できる");
+        settings.AllowAgentImages = true;
+        var entries = ((ListBox)w.FindName("EntryList")).Items;
+        int images = entries.Count, hidden = store.LoadEntries(other).Count;
+        current = view.Session!;
+        open = tabs.Items.Count;
+        var id = (string)Program.Info(Call("add_image", project, "", "\"file\":\"shot.png\",\"title\":\"届いた画像\""))["image"]!;
+        Pump();
+        Check(entries.Count == images + 1 && entries.Cast<CaptureEntry>().Single(x => x.Id == id) is { Title: "届いた画像", Thumbnail: not null }, "追加した画像が一覧に出ない");
+        Check(view.Session == current && tabs.Items.Count == open && ((TextBlock)w.FindName("ToastText")).Text.Contains("届いた画像"), "画像の追加で表示が切り替わったか、知らせない");
+        Shot(w, "agent-image");
+        Program.Info(Call("add_image", other, "", "\"file\":\"shot.png\""));
+        Check(entries.Count == images + 1 && store.LoadEntries(other).Count == hidden + 1, "表示していないプロジェクトへの追加が違う");
+        settings.AllowAgentImages = false;
+
         w.SaveAll();
         Check(store.LoadProjects().Count(p => p.OpenToAi) == 2, "公開の設定が保存されない");
 
@@ -456,7 +477,7 @@ internal static class UiTest
         include.IsChecked = true;
         Check(d.IncludeCursor, "カーソルの設定を切り替えられない");
         // AI の接続: 初期状態はオフで、登録用の文をコピーできる
-        Check(!d.AllowAgents, "AI の操作が初期状態で許可されている");
+        Check(!d.AllowAgents && !d.AllowAgentImages, "AI の操作が初期状態で許可されている");
         var texts = new List<string>();
         d.WriteText = texts.Add;
         foreach (var b in Descendants<Button>(d).Where(b => b.Content is string t && t.EndsWith("をコピー"))) b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -466,6 +487,15 @@ internal static class UiTest
         Check((string)server["command"]! == Environment.ProcessPath && (string)server["args"]![0]! == "--mcp", "接続用の設定が違う");
         Console.WriteLine($"     設定画面の高さ: {d.ActualHeight:0}");
         Shot(d, "settings");
+        // 画像の追加は、AI の操作を許可したときだけ選べる
+        var allow = Descendants<CheckBox>(d).Single(x => ((string)x.Content).Contains("AI エージェント"));
+        var images = Descendants<CheckBox>(d).Single(x => ((string)x.Content).Contains("画像の追加"));
+        Check(!images.IsEnabled, "AI がオフなのに画像の追加を選べる");
+        allow.IsChecked = images.IsChecked = true;
+        Pump();
+        Check(images.IsEnabled && d.AllowAgentImages && d.AgentInbox == AppSettings.DefaultInbox, "画像の追加を選べない");
+        Console.WriteLine($"     設定画面の高さ（すべて表示）: {d.ActualHeight:0}");
+        Shot(d, "settings-inbox");
         d.Close();
     }
 

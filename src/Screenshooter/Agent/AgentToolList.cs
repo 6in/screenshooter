@@ -8,6 +8,7 @@ internal static class AgentToolList
     public const string Instructions = """
         Screenshooter は、画面のキャプチャに説明や図形を書き込む Windows アプリです。利用者が公開したプロジェクトだけを操作できます。
         使い方: list_projects → list_images → get_image で画像を見る → set_image_text で名前と説明を書く、add_shapes で図形を描く。
+        ほかの手段で撮った画像は、list_projects が返す inboxFolder に保存してから add_image で追加できます。inboxFolder がなければ、利用者が画像の追加を許可していません。
         座標はすべて、get_image が返した画像の左上を (0,0) とするピクセルです。
         図形を追加・修正すると、反映後の画像が返ります。位置がずれていないか必ず見て、ずれていれば update_shape で直してください。
         変更は、利用者の編集画面にすぐ表示されます。利用者が描いた図形とモザイクは変更できません。
@@ -56,6 +57,14 @@ internal static class AgentToolList
             "description": "書き込みとモザイクを反映した画像と、描かれている図形の一覧を返す。図形を描く前に必ず呼ぶ。",
             "inputSchema": { "type": "object", "additionalProperties": false, "required": ["project", "image"], "properties": { {{Target}} } },
             "annotations": { "readOnlyHint": true, "openWorldHint": false } },
+          { "name": "add_image", "title": "画像を追加する",
+            "description": "ほかの手段で撮った画像ファイルを、プロジェクトに追加する。画像は、list_projects が返す inboxFolder に先に保存しておく。追加した時点の日時が撮影日時として記録されるので、撮ったらすぐに追加する。同じ画像を2回追加しない（消す道具はない）。元のファイルは残る。",
+            "inputSchema": { "type": "object", "additionalProperties": false, "required": ["project", "file"],
+              "properties": { "project": { "type": "string", "description": "プロジェクト名" },
+                "file": { "type": "string", "description": "PNG か JPEG のファイル。inboxFolder からの相対パスか、完全なパス" },
+                "title": { "type": "string", "maxLength": 200, "description": "短い名前。省くとファイル名になる" },
+                "description": { "type": "string", "maxLength": 10000, "description": "説明。改行できる" } } },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false } },
           { "name": "set_image_text", "title": "名前と説明を書く",
             "description": "画像の名前（手順書の見出しになる）と説明（見出しの下の本文になる）を書く。指定したものだけを変える。",
             "inputSchema": { "type": "object", "additionalProperties": false, "required": ["project", "image"],

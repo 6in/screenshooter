@@ -251,7 +251,7 @@ public sealed class ProjectStore
     }
 
     /// <summary>キャプチャ画像から新しい画像フォルダを作る。</summary>
-    public CaptureEntry CreateCapture(Project project, BitmapSource image, string? title = null)
+    public CaptureEntry CreateCapture(Project project, BitmapSource image, string? title = null, string? description = null)
     {
         var now = DateTime.Now;
         var id = NewCaptureId(project, now);
@@ -260,6 +260,7 @@ public sealed class ProjectStore
         {
             Title = string.IsNullOrWhiteSpace(title) ? now.ToString("yyyy-MM-dd HH.mm.ss") : title.Trim(),
             CreatedAt = now,
+            Description = description,
             Author = CurrentUser(),
             ImageWidth = image.PixelWidth,
             ImageHeight = image.PixelHeight,

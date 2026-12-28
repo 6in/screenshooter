@@ -19,6 +19,10 @@ internal interface IAgentHost
     List<CaptureEntry> AgentEntries(Project project);
     /// <summary>編集状態を開く。書き込むときは、利用者が元に戻せるようタブに開く。</summary>
     EditorSession AgentOpen(CaptureEntry entry, bool write);
+    /// <summary>AI が追加できる画像の置き場所と、画像の保存先。追加を許可していなければ null。</summary>
+    (string Inbox, string Root)? AgentFolders { get; }
+    /// <summary>画像をプロジェクトに加える。利用者の表示は切り替えない。</summary>
+    CaptureEntry AgentAdd(Project project, BitmapSource image, string title, string? description);
     /// <summary>名前と説明を書く。null は変えない。</summary>
     void AgentWriteText(EditorSession session, string? title, string? description);
     /// <summary>利用者が説明を入力している途中か。</summary>
@@ -38,6 +42,9 @@ internal sealed partial class AgentTools(IAgentHost host)
     /// <summary>AI に渡す画像の長辺の上限。これより大きいと AI 側で縮められ、座標がずれるおそれがある。</summary>
     internal const int MaxSide = 1568;
 
+    /// <summary>AI が画像を追加できる、プロジェクトの画像の数の上限。</summary>
+    internal const int MaxImages = 500;
+
     private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     public static JsonObject Failure(string text) => new() { ["content"] = new JsonArray(TextBlock(text)), ["isError"] = true };
@@ -55,6 +62,7 @@ internal sealed partial class AgentTools(IAgentHost host)
                     "list_projects" => ListProjects(),
                     "list_images" => ListImages(args),
                     "get_image" => GetImage(args),
+                    "add_image" => AddImage(args),
                     "set_image_text" => SetText(args),
                     "add_shapes" => AddShapes(args),
                     "update_shape" => UpdateShape(args),
@@ -79,7 +87,9 @@ internal sealed partial class AgentTools(IAgentHost host)
     {
         var list = new JsonArray();
         foreach (var p in host.AgentProjects) list.Add((JsonNode)new JsonObject { ["project"] = p.Name, ["images"] = host.AgentEntries(p).Count });
-        return list.Count > 0 ? Reply(new JsonObject { ["projects"] = list })
+        var info = new JsonObject { ["projects"] = list };
+        if (host.AgentFolders is { } folders) info["inboxFolder"] = folders.Inbox;
+        return list.Count > 0 ? Reply(info)
             : throw new AgentException("公開されているプロジェクトがありません。Screenshooter のプロジェクトの「…」で「AI に公開」を選ぶよう、利用者に伝えてください。");
     }
 
@@ -128,14 +138,42 @@ internal sealed partial class AgentTools(IAgentHost host)
 
     // ---- 書く ----
 
+    /// <summary>ほかの手段で撮った画像を加える。受け取った時点を撮影日時、今のユーザーを撮影者とする。</summary>
+    private JsonArray AddImage(JsonObject args)
+    {
+        var project = FindProject(args);
+        if (host.AgentFolders is not { } folders)
+            throw new AgentException("画像の追加は許可されていません。必要なら、Screenshooter の設定で「画像の追加も許可する」をオンにするよう、利用者に伝えてください。");
+        var file = Text(args, "file") ?? throw new AgentException("file が必要です。");
+        var (title, description) = Words(args);
+        if (host.AgentEntries(project).Count >= MaxImages) throw new AgentException($"「{project.Name}」の画像が{MaxImages}枚あるため、これ以上は追加できません。");
+
+        var image = AgentInbox.Read(folders.Inbox, folders.Root, file);
+        title ??= Path.GetFileNameWithoutExtension(file).Trim() is { Length: > 0 } name ? name : "画像";
+        var entry = host.AgentAdd(project, image, title, description?.ReplaceLineEndings("\r\n"));
+        host.AgentNotify($"AI が「{project.Name}」に「{entry.Title}」を追加しました。", true);
+        return Reply(new JsonObject
+        {
+            ["image"] = entry.Id, ["title"] = entry.Title, ["description"] = entry.Description, ["createdAt"] = entry.CreatedText,
+            ["width"] = image.PixelWidth, ["height"] = image.PixelHeight,
+        });
+    }
+
+    /// <summary>名前と説明。指定がなければ null。</summary>
+    private static (string? Title, string? Description) Words(JsonObject args)
+    {
+        var title = Text(args, "title")?.Trim();
+        var description = Text(args, "description")?.ReplaceLineEndings("\n").Trim();
+        if (title != null && (title.Length is 0 or > 200 || title.Any(char.IsControl))) throw new AgentException("名前は1行で、1～200文字にしてください。");
+        if (description?.Length > 10000) throw new AgentException("説明は10000文字以内にしてください。");
+        return (title, description);
+    }
+
     private JsonArray SetText(JsonObject args)
     {
         var entry = FindEntry(args);
-        var title = Text(args, "title")?.Trim();
-        var description = Text(args, "description")?.ReplaceLineEndings("\n").Trim();
+        var (title, description) = Words(args);
         if (title == null && description == null) throw new AgentException("title か description を指定してください。");
-        if (title != null && (title.Length is 0 or > 200 || title.Any(char.IsControl))) throw new AgentException("名前は1行で、1～200文字にしてください。");
-        if (description?.Length > 10000) throw new AgentException("説明は10000文字以内にしてください。");
 
         var s = OpenForWrite(entry);
         string oldTitle = s.Entry.Title, oldDescription = s.Entry.Description;

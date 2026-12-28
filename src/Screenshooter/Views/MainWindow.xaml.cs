@@ -264,14 +264,14 @@ public partial class MainWindow : Window
     private void UpdateEntryHeader() => EntryHeader.Text = $"画像（{_entries.Count}）";
 
     /// <summary>新しい画像を一覧に加える。出力順では最後か、複製元のすぐ後に置く。</summary>
-    private void AddEntry(CaptureEntry entry, CaptureEntry? after = null)
+    private void AddEntry(CaptureEntry entry, CaptureEntry? after = null, bool scroll = true)
     {
         bool ordered = entry.Project.Data.ShowInOrder;
         int source = after == null ? -1 : _entries.IndexOf(after);
         _entries.Insert(!ordered ? 0 : source >= 0 ? source + 1 : _entries.Count, entry);
         if (ordered) SaveOrder();
         UpdateEntryHeader();
-        EntryList.ScrollIntoView(entry);
+        if (scroll) EntryList.ScrollIntoView(entry);
     }
 
     private void Order_Changed(object sender, SelectionChangedEventArgs e)
@@ -789,6 +789,8 @@ public partial class MainWindow : Window
             _settings.IncludeCursor = d.IncludeCursor;
             _settings.CloseToTray = d.CloseToTray;
             _settings.AllowAgents = d.AllowAgents;
+            _settings.AllowAgentImages = d.AllowAgentImages;
+            _settings.AgentInbox = d.AgentInbox;
             UpdateAgentPipe();
             if (!string.Equals(Path.GetFullPath(d.RootFolder), _store.Root, StringComparison.OrdinalIgnoreCase))
             {

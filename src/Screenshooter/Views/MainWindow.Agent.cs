@@ -53,6 +53,18 @@ public partial class MainWindow : IAgentHost
 
     ShapeItem IAgentHost.AgentStyle => _settings.Style;
 
+    (string Inbox, string Root)? IAgentHost.AgentFolders => _settings.AllowAgentImages ? (_settings.AgentInbox, _store.Root) : null;
+
+    CaptureEntry IAgentHost.AgentAdd(Project project, System.Windows.Media.Imaging.BitmapSource image, string title, string? description)
+    {
+        var entry = _store.CreateCapture(project, image, title, description);
+        if (project == CurrentProject) AddEntry(entry, scroll: false);
+        var s = NewSession(entry);
+        _ = s.BaseImage; // 読み込んでから保存すると、サムネイルも作られる
+        s.Save();
+        return entry;
+    }
+
     EditorSession IAgentHost.AgentOpen(CaptureEntry entry, bool write)
     {
         if (FindSession(entry) is { } open) return open;
