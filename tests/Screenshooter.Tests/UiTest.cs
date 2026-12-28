@@ -567,6 +567,9 @@ internal static class UiTest
         var d = new SettingsDialog(owner, new AppSettings()) { ShowActivated = false };
         d.Show();
         Pump();
+        void Open(string tab) { d.Tabs.SelectedItem = d.Tabs.Items.Cast<TabItem>().Single(t => (string)t.Header == tab); Pump(); }
+        double height = d.ActualHeight;
+        Shot(d, "settings");
         var boxes = Descendants<HotkeyBox>(d).ToList();
         var menus = Descendants<Button>(d).Where(b => b.ContextMenu != null).Select(b => b.ContextMenu!).ToList();
         Check(boxes.Count == 2 && menus.Count == 2, "ホットキーの欄か候補がない");
@@ -586,6 +589,10 @@ internal static class UiTest
         Check(!d.IncludeCursor, "カーソルが初期状態で含まれる");
         include.IsChecked = true;
         Check(d.IncludeCursor, "カーソルの設定を切り替えられない");
+        Open("保存とコピー");
+        Check(Descendants<ComboBox>(d).Count() == 1 && d.Evidence == EvidencePosition.None && d.ActualHeight == height, "保存のタブの中身か高さが違う");
+        Shot(d, "settings-save");
+        Open("AI 連携");
         // AI の接続: 初期状態はオフで、登録用の文をコピーできる
         Check(!d.AllowAgents && !d.AllowAgentImages, "AI の操作が初期状態で許可されている");
         var texts = new List<string>();
@@ -595,8 +602,7 @@ internal static class UiTest
         Check(texts.Count == 2 && texts[0].StartsWith("claude mcp add ") && texts[0].EndsWith(" --mcp"), "Claude Code のコマンドが違う");
         var server = System.Text.Json.Nodes.JsonNode.Parse(texts[1])!["mcpServers"]!["screenshooter"]!;
         Check((string)server["command"]! == Environment.ProcessPath && (string)server["args"]![0]! == "--mcp", "接続用の設定が違う");
-        Console.WriteLine($"     設定画面の高さ: {d.ActualHeight:0}");
-        Shot(d, "settings");
+        Shot(d, "settings-ai");
         // 画像の追加は、AI の操作を許可したときだけ選べる
         var allow = Descendants<CheckBox>(d).Single(x => ((string)x.Content).Contains("AI エージェント"));
         var images = Descendants<CheckBox>(d).Single(x => ((string)x.Content).Contains("画像の追加"));
@@ -604,8 +610,15 @@ internal static class UiTest
         allow.IsChecked = images.IsChecked = true;
         Pump();
         Check(images.IsEnabled && d.AllowAgentImages && d.AgentInbox == AppSettings.DefaultInbox, "画像の追加を選べない");
-        Console.WriteLine($"     設定画面の高さ（すべて表示）: {d.ActualHeight:0}");
+        Check(d.ActualHeight == height && Descendants<ScrollViewer>(d.Tabs).All(x => x.ScrollableHeight == 0), "タブで高さが変わるか、中身が収まらない");
+        Console.WriteLine($"     設定画面の高さ: {d.ActualHeight:0}");
         Shot(d, "settings-inbox");
+        // 入力の誤りは、開いていないタブの欄でも、そのタブを開いて知らせる
+        Descendants<TextBox>(d).Single(x => x.Text == AppSettings.DefaultInbox).Text = "inbox";
+        Open("撮影");
+        Descendants<Button>(d).Single(b => b.IsDefault).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump();
+        Check(d.IsVisible && (string)((TabItem)d.Tabs.SelectedItem).Header == "AI 連携", "誤りのある欄のタブが開かない");
         d.Close();
     }
 

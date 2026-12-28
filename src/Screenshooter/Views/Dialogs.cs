@@ -20,7 +20,7 @@ public abstract class DialogBase : Window
         Foreground = Brushes.Firebrick, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed,
     };
 
-    protected DialogBase(Window owner, string title, double width, bool scroll = false)
+    protected DialogBase(Window owner, string title, double width)
     {
         Owner = owner;
         Title = title;
@@ -38,8 +38,7 @@ public abstract class DialogBase : Window
             Margin = new Thickness(20),
             Children =
             {
-                // 小さい画面でも、下のボタンが画面の外に出ないようにする
-                scroll ? new ScrollViewer { Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = Math.Max(240, SystemParameters.WorkArea.Height - 150) } : Body, _error,
+                Body, _error,
                 Buttons,
             },
         };
@@ -260,6 +259,11 @@ public sealed class SettingsDialog : DialogBase
     private readonly CheckBox _cursor, _tray, _agents, _images;
     private readonly ComboBox _evidence = new() { Width = 150, ItemsSource = ExportDialog.EvidenceChoices, Margin = new Thickness(10, 0, 0, 0) };
 
+    /// <summary>「撮影」「保存とコピー」「AI 連携」のタブ。</summary>
+    internal TabControl Tabs { get; } = new();
+    private const double PageHeight = 380;
+    private const int CaptureTab = 0, SaveTab = 1, AgentTab = 2;
+
     public string RootFolder => _root.Text.Trim();
     public string RegionHotkey => _region.Text;
     public string WindowHotkey => _window.Text;
@@ -287,15 +291,15 @@ public sealed class SettingsDialog : DialogBase
         },
     }.ToJsonString(new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
-    public SettingsDialog(Window owner, AppSettings s) : base(owner, "設定", 540, scroll: true)
+    public SettingsDialog(Window owner, AppSettings s) : base(owner, "設定", 540)
     {
         _root = new TextBox { Text = s.RootFolder };
         _region = new HotkeyBox(s.RegionHotkey);
         _window = new HotkeyBox(s.WindowHotkey);
-        _cursor = new CheckBox { Content = "マウスカーソルを画像に含める", IsChecked = s.IncludeCursor, Margin = new Thickness(0, 18, 0, 0) };
+        _cursor = new CheckBox { Content = "マウスカーソルを画像に含める", IsChecked = s.IncludeCursor, Margin = new Thickness(0, 22, 0, 0) };
         _tray = new CheckBox { Content = "ウィンドウを閉じても、トレイに常駐してホットキーを使えるようにする", IsChecked = s.CloseToTray, Margin = new Thickness(0, 18, 0, 0) };
 
-        _agents = new CheckBox { Content = "AI エージェントからの操作を許可する（MCP）", IsChecked = s.AllowAgents, Margin = new Thickness(0, 18, 0, 0) };
+        _agents = new CheckBox { Content = "AI エージェントからの操作を許可する（MCP）", IsChecked = s.AllowAgents, Margin = new Thickness(0, 0, 0, 0) };
         var copied = Note("");
         copied.Visibility = Visibility.Collapsed;
         Button CopyButton(string text, Func<string> value, string done)
@@ -325,7 +329,7 @@ public sealed class SettingsDialog : DialogBase
 
         // AI からの画像の追加。フォルダの欄は、許可したときだけ出す
         _inbox = new TextBox { Text = s.AgentInbox };
-        _images = new CheckBox { Content = "画像の追加も許可する（ほかの手段で撮った画像）", IsChecked = s.AllowAgentImages, Margin = new Thickness(0, 12, 0, 0) };
+        _images = new CheckBox { Content = "画像の追加も許可する（ほかの手段で撮った画像）", IsChecked = s.AllowAgentImages, Margin = new Thickness(0, 18, 0, 0) };
         var inbox = new StackPanel
         {
             Margin = new Thickness(24, 0, 0, 0),
@@ -339,64 +343,96 @@ public sealed class SettingsDialog : DialogBase
         foreach (var c in new[] { _agents, _images }) { c.Checked += (_, _) => UpdateImages(); c.Unchecked += (_, _) => UpdateImages(); }
         UpdateImages();
 
-        Body.Children.Add(Label("保存先フォルダ"));
-        Body.Children.Add(FolderRow(_root, "保存先フォルダ"));
-        Body.Children.Add(Note("変更しても、今の保存先にあるプロジェクトは移動しません。OneDrive などの同期フォルダを選ぶと、モザイクで隠す前の元画像も同期されます。"));
-        Body.Children.Add(Label("矩形キャプチャのホットキー（欄を選んでキーを押す）", 18));
-        Body.Children.Add(_region.WithPresets());
-        Body.Children.Add(Label("ウィンドウキャプチャのホットキー", 12));
-        Body.Children.Add(_window.WithPresets());
-        Body.Children.Add(Note("Win+Shift+S など Windows が使っているキーも選べます。このアプリの起動中は、Windows 側の機能の代わりに動きます。Win キーを使う場合は、キー入力を監視して判定します（記録はしません）。"));
-        Body.Children.Add(_cursor);
-        Body.Children.Add(Note("キャプチャを始めた瞬間（タイマーでは撮影の瞬間）のカーソルを、見やすい絵で描き込みます。画像の一部になるので、後から消したり動かしたりはできません。"));
+        // よく使う順に並べる。閉じた後の動きは、ホットキーを使い続けるかどうかなので「撮影」に置く
+        AddTab("撮影",
+            Label("矩形キャプチャのホットキー（欄を選んでキーを押す）"),
+            _region.WithPresets(),
+            Label("ウィンドウキャプチャのホットキー", 12),
+            _window.WithPresets(),
+            Note("Win+Shift+S など Windows が使っているキーも選べます。このアプリの起動中は、Windows 側の機能の代わりに動きます。Win キーを使う場合は、キー入力を監視して判定します（記録はしません）。"),
+            _tray,
+            _cursor,
+            Note("キャプチャを始めた瞬間（タイマーでは撮影の瞬間）のカーソルを、見やすい絵で描き込みます。画像の一部になるので、後から消したり動かしたりはできません。"));
+
         Evidence = s.Evidence;
         System.Windows.Automation.AutomationProperties.SetName(_evidence, "コピーと保存に撮影情報を付ける");
-        Body.Children.Add(new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Margin = new Thickness(0, 18, 0, 0),
-            Children = { new TextBlock { Text = "コピーと保存に撮影情報を付ける", VerticalAlignment = VerticalAlignment.Center }, _evidence },
-        });
-        Body.Children.Add(Note("撮影した日時とユーザー名の帯を、画像の外側に付けます。プロジェクトの出力で付けるかどうかは、出力の画面で選びます。"));
-        Body.Children.Add(_tray);
-        Body.Children.Add(_agents);
-        Body.Children.Add(Note("AI が使えるのは、プロジェクトの「…」で「AI に公開」を選んだプロジェクトだけです。接続するには、次のどちらかを AI のアプリに登録します。"));
-        Body.Children.Add(new WrapPanel
-        {
-            Children =
+        AddTab("保存とコピー",
+            Label("保存先フォルダ"),
+            FolderRow(_root, "保存先フォルダ"),
+            Note("変更しても、今の保存先にあるプロジェクトは移動しません。OneDrive などの同期フォルダを選ぶと、モザイクで隠す前の元画像も同期されます。"),
+            new StackPanel
             {
-                CopyButton("Claude Code のコマンドをコピー", () => ClaudeCodeCommand(ExePath), "コピーしました。ターミナルに貼り付けて実行してください。"),
-                CopyButton("設定（JSON）をコピー", () => McpJson(ExePath), "コピーしました。AI のアプリの MCP 設定に貼り付けてください。"),
+                Orientation = Orientation.Horizontal, Margin = new Thickness(0, 22, 0, 0),
+                Children = { new TextBlock { Text = "コピーと保存に撮影情報を付ける", VerticalAlignment = VerticalAlignment.Center }, _evidence },
+            },
+            Note("撮影した日時とユーザー名の帯を、画像の外側に付けます。プロジェクトの出力で付けるかどうかは、出力の画面で選びます。"));
+
+        AddTab("AI 連携",
+            _agents,
+            Note("AI が使えるのは、プロジェクトの「…」で「AI に公開」を選んだプロジェクトだけです。"),
+            _images,
+            inbox,
+            Label("AI のアプリへの登録", 22),
+            Note("接続するには、次のどちらかを AI のアプリに登録します。"),
+            new WrapPanel
+            {
+                Children =
+                {
+                    CopyButton("Claude Code のコマンドをコピー", () => ClaudeCodeCommand(ExePath), "コピーしました。ターミナルに貼り付けて実行してください。"),
+                    CopyButton("設定（JSON）をコピー", () => McpJson(ExePath), "コピーしました。AI のアプリの MCP 設定に貼り付けてください。"),
+                },
+            },
+            copied);
+        Body.Children.Add(Tabs);
+    }
+
+    /// <summary>タブを足す。切り替えてもウィンドウの大きさが変わらないよう、中身の高さはどのタブも同じにする。</summary>
+    private void AddTab(string title, params UIElement[] items)
+    {
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        foreach (var item in items) panel.Children.Add(item);
+        Tabs.Items.Add(new TabItem
+        {
+            Header = title,
+            Content = new ScrollViewer
+            {
+                Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false,
+                Height = Math.Clamp(SystemParameters.WorkArea.Height - 210, 200, PageHeight),
             },
         });
-        Body.Children.Add(copied);
-        Body.Children.Add(_images);
-        Body.Children.Add(inbox);
+    }
+
+    /// <summary>問題のある欄のタブを開いてから、理由を出す。</summary>
+    private bool ShowError(int tab, string text)
+    {
+        Tabs.SelectedIndex = tab;
+        return ShowError(text);
     }
 
     protected override bool Accept()
     {
-        if (!Path.IsPathFullyQualified(RootFolder)) return ShowError("保存先は C:\\... のような完全なパスで指定してください。");
+        if (!Path.IsPathFullyQualified(RootFolder)) return ShowError(SaveTab, "保存先は C:\\... のような完全なパスで指定してください。");
         try { Directory.CreateDirectory(RootFolder); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            return ShowError("保存先を作成できません: " + ex.Message);
+            return ShowError(SaveTab, "保存先を作成できません: " + ex.Message);
         }
         if (AllowAgents && AllowAgentImages)
         {
-            if (!Path.IsPathFullyQualified(AgentInbox)) return ShowError("受け取り用フォルダは C:\\... のような完全なパスで指定してください。");
+            if (!Path.IsPathFullyQualified(AgentInbox)) return ShowError(AgentTab, "受け取り用フォルダは C:\\... のような完全なパスで指定してください。");
             try
             {
                 Directory.CreateDirectory(AgentInbox);
-                if (Screenshooter.Agent.AgentInbox.Problem(AgentInbox, RootFolder) is { } problem) return ShowError(problem);
+                if (Screenshooter.Agent.AgentInbox.Problem(AgentInbox, RootFolder) is { } problem) return ShowError(AgentTab, problem);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
-                return ShowError("受け取り用フォルダを使えません: " + ex.Message);
+                return ShowError(AgentTab, "受け取り用フォルダを使えません: " + ex.Message);
             }
         }
-        if (_region.Value is not { } r || _window.Value is not { } w) return ShowError("ホットキーを設定してください。");
-        if (!r.IsUsable || !w.IsUsable) return ShowError("ホットキーは PrintScreen、F1～F24、または Ctrl / Alt / Win との組み合わせにしてください。");
-        if (r == w) return ShowError("2つのホットキーに同じキーは使えません。");
+        if (_region.Value is not { } r || _window.Value is not { } w) return ShowError(CaptureTab, "ホットキーを設定してください。");
+        if (!r.IsUsable || !w.IsUsable) return ShowError(CaptureTab, "ホットキーは PrintScreen、F1～F24、または Ctrl / Alt / Win との組み合わせにしてください。");
+        if (r == w) return ShowError(CaptureTab, "2つのホットキーに同じキーは使えません。");
         return true;
     }
 }

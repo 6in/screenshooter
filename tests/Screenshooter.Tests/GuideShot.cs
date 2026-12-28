@@ -151,7 +151,12 @@ internal static class GuideShot
             SavePart(w, area, "toast");
 
             var settings = new AppSettings { RootFolder = @"C:\Users\sample\Screenshooter" };
-            SaveDialog(new SettingsDialog(w, settings), "settings");
+            foreach (var (tab, name) in new[] { (0, "settings"), (1, "settings-save"), (2, "settings-ai") })
+            {
+                var d = new SettingsDialog(w, settings);
+                d.Tabs.SelectedIndex = tab;
+                SaveDialog(d, name);
+            }
             SaveDialog(new ResizeDialog(w, s.Doc), "resize");
 
             // インターバル撮影: 入力が進む画面と、変化のなかった画面
