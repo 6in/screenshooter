@@ -311,7 +311,8 @@ public partial class MainWindow : Window
 
     private void NewProject_Click(object sender, RoutedEventArgs e)
     {
-        var d = new PromptDialog(this, "新しいプロジェクト", "プロジェクト名（フォルダ名になります）", "", n => _store.ValidateProjectName(n));
+        var name = DateTime.Now.ToString("yyyy-MM-dd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+        var d = new PromptDialog(this, "新しいプロジェクト", "プロジェクト名（フォルダ名になります）", name, n => _store.ValidateProjectName(n));
         if (d.ShowDialog() != true) return;
         Try("プロジェクトを作成できません", () =>
         {

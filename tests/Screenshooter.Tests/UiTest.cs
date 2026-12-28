@@ -199,6 +199,23 @@ internal static class UiTest
             Check(menu.Placement == PlacementMode.MousePoint, "右クリックの表示位置に戻らない: " + menu.Placement);
         }
         Check(projects.SelectedItem == first, "元のプロジェクトに戻らない");
+
+        // 「＋」では、今の日時が名前として入り、そのまま作れる
+        string offered = "", selected = "";
+        var from = DateTime.Now.AddSeconds(-1);
+        w.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        {
+            var d = Application.Current.Windows.OfType<PromptDialog>().Single();
+            var box = Descendants<TextBox>(d).Single();
+            (offered, selected) = (box.Text, box.SelectedText);
+            Descendants<Button>(d).Single(b => b.Content is "OK").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        });
+        ((Button)w.FindName("NewProjectButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump();
+        Check(DateTime.TryParseExact(offered, "yyyy-MM-dd-HHmmss", System.Globalization.CultureInfo.InvariantCulture, default, out var time) && time >= from && time <= DateTime.Now, "日時の名前が入っていない: " + offered);
+        Check(selected == offered && ((Project)projects.SelectedItem).Name == offered && Directory.Exists(Path.Combine(settings.RootFolder, offered)), "日時の名前で作れない");
+        projects.SelectedItem = first;
+        Pump();
     }
 
     /// <summary>説明の入力、並べ替え、出力。</summary>
