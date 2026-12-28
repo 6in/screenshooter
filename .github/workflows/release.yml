@@ -85,6 +85,28 @@ jobs:
           Stop-Process $app -Force
           if (-not (Test-Path "$data\keep.txt")) { throw 'user data was removed' }
 
+      - name: Upgrade and uninstall while --mcp is running
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = "$env:LOCALAPPDATA\Programs\Screenshooter"
+          foreach ($exe in @((Resolve-Path "dist\Screenshooter-$env:VERSION-setup.exe").Path, "$dir\unins000.exe")) {
+            $info = [Diagnostics.ProcessStartInfo]::new("$dir\Screenshooter.exe", '--mcp')
+            $info.UseShellExecute = $false
+            $info.RedirectStandardInput = $info.RedirectStandardOutput = $true
+            $mcp = [Diagnostics.Process]::Start($info)
+            $mcp.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}')
+            $mcp.StandardInput.Flush()
+            $reply = $mcp.StandardOutput.ReadLineAsync()
+            if (-not $reply.Wait(30000) -or $reply.Result -notlike '*serverInfo*') { throw "no reply from --mcp: $($reply.Result)" }
+            $run = Start-Process $exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+            if ($run.ExitCode) { throw "${exe}: $($run.ExitCode)" }
+            if (-not $mcp.WaitForExit(10000)) { $mcp.Kill(); throw "--mcp is still running after $exe" }
+            "OK: $(Split-Path $exe -Leaf) / --mcp exit code $($mcp.ExitCode)"
+          }
+          for ($i = 0; $i -lt 10 -and (Test-Path "$dir\Screenshooter.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\Screenshooter.exe") { throw 'files remain after uninstall' }
+
       - uses: actions/upload-artifact@v7
         with:
           name: setup
