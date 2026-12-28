@@ -3,7 +3,7 @@
 ;                 ISCC installer\Screenshooter.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.1.1"
+  #define AppVersion "0.1.2"
 #endif
 #define RuntimeUrl "https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0"
 

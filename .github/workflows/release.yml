@@ -61,6 +61,30 @@ jobs:
           if (Test-Path "$dir\Screenshooter.exe") { throw 'files remain after uninstall' }
           if (-not (Test-Path "$env:USERPROFILE\Screenshooter")) { throw 'user data was removed' }
 
+      - name: Upgrade from the latest release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern '*-setup.exe' --dir previous
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dir = "$env:LOCALAPPDATA\Programs\Screenshooter"
+          $data = "$env:USERPROFILE\Screenshooter"
+          Set-Content "$data\keep.txt" 'keep'
+          foreach ($exe in @((Get-ChildItem previous\*.exe).FullName, (Resolve-Path "dist\Screenshooter-$env:VERSION-setup.exe").Path)) {
+            $setup = Start-Process $exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+            if ($setup.ExitCode) { throw "${exe}: $($setup.ExitCode)" }
+            $version = (Get-Item "$dir\Screenshooter.dll").VersionInfo.ProductVersion
+            "Installed: $version"
+          }
+          if ($version -notlike "$env:VERSION*") { throw "not upgraded: $version" }
+          $app = Start-Process "$dir\Screenshooter.exe" -PassThru
+          for ($i = 0; $i -lt 30; $i++) { Start-Sleep 1; $app.Refresh(); if ($app.HasExited -or $app.MainWindowTitle) { break } }
+          if ($app.HasExited -or $app.MainWindowTitle -notlike '*Screenshooter*') { throw 'window not shown after upgrade' }
+          Stop-Process $app -Force
+          if (-not (Test-Path "$data\keep.txt")) { throw 'user data was removed' }
+
       - uses: actions/upload-artifact@v7
         with:
           name: setup
