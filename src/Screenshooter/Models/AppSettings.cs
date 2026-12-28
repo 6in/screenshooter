@@ -31,6 +31,13 @@ public sealed class AppSettings
     public bool OpenAfterExport { get; set; } = true;
     /// <summary>コピー、保存、プロジェクトの出力で、日時とユーザー名の帯を付ける。</summary>
     public EvidencePosition Evidence { get; set; }
+    /// <summary>インターバル撮影で、前回選んだ内容。</summary>
+    public Capture.CaptureMode IntervalMode { get; set; }
+    public int IntervalSeconds { get; set; } = 3;
+    /// <summary>インターバル撮影を続ける分数。0 は指定なし。</summary>
+    public int IntervalMinutes { get; set; }
+    /// <summary>インターバル撮影で、直前とほぼ同じ画像にも初めからチェックを付ける。</summary>
+    public bool IntervalKeepsDuplicates { get; set; }
     /// <summary>AI エージェント（MCP）からの接続を受け付ける。</summary>
     public bool AllowAgents { get; set; }
     /// <summary>ほかの手段で撮った画像を、AI が追加することも許す。</summary>

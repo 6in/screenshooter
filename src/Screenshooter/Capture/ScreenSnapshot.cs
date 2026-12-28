@@ -41,6 +41,17 @@ public sealed class ScreenSnapshot
         };
     }
 
+    /// <summary>範囲だけを撮る。繰り返し撮るときのため、全画面やウィンドウの一覧は取らない。画面の外なら null。</summary>
+    internal static BitmapSource? Grab(Int32Rect area)
+    {
+        var v = Forms.SystemInformation.VirtualScreen;
+        var r = Intersect(area, new Int32Rect(v.X, v.Y, v.Width, v.Height));
+        if (r.IsEmpty) return null;
+        using var bmp = new Gdi.Bitmap(r.Width, r.Height, Gdi.Imaging.PixelFormat.Format32bppRgb);
+        using (var g = Gdi.Graphics.FromImage(bmp)) g.CopyFromScreen(r.X, r.Y, 0, 0, bmp.Size, Gdi.CopyPixelOperation.SourceCopy);
+        return ToBitmapSource(bmp);
+    }
+
     public BitmapSource? Crop(Int32Rect area)
     {
         var r = Intersect(area, Bounds);

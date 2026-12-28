@@ -13,6 +13,8 @@ public abstract class DialogBase : Window
 {
     protected StackPanel Body { get; } = new();
     protected Button OkButton { get; } = new() { Content = "OK", MinWidth = 96, IsDefault = true };
+    protected Button CancelButton { get; } = new() { Content = "キャンセル", MinWidth = 96, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+    protected StackPanel Buttons { get; } = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
     private readonly TextBlock _error = new()
     {
         Foreground = Brushes.Firebrick, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed,
@@ -29,7 +31,8 @@ public abstract class DialogBase : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
         OkButton.Click += (_, _) => { if (Accept()) DialogResult = true; };
-        var cancel = new Button { Content = "キャンセル", MinWidth = 96, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+        Buttons.Children.Add(OkButton);
+        Buttons.Children.Add(CancelButton);
         Content = new StackPanel
         {
             Margin = new Thickness(20),
@@ -37,11 +40,7 @@ public abstract class DialogBase : Window
             {
                 // 小さい画面でも、下のボタンが画面の外に出ないようにする
                 scroll ? new ScrollViewer { Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = Math.Max(240, SystemParameters.WorkArea.Height - 150) } : Body, _error,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-                    Margin = new Thickness(0, 20, 0, 0), Children = { OkButton, cancel },
-                },
+                Buttons,
             },
         };
     }

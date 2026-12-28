@@ -46,6 +46,7 @@ public partial class App : Application
 
         _main = new MainWindow(AppSettings.Load());
         MainWindow = _main;
+        _main.ResumeIntervalWhenShown();
         if (!e.Args.Contains("--tray")) _main.Show();
         _main.UpdateAgentPipe();
 

@@ -87,6 +87,7 @@ public partial class MainWindow : Window
             item.Click += (_, _) => StartCapture(mode, true, seconds);
             TimerButton.ContextMenu.Items.Add(item);
         }
+        AddIntervalMenu(timer);
         _tray.ContextMenuStrip.Items.Add(timer);
         _tray.ContextMenuStrip.Items.Add(new Forms.ToolStripSeparator());
         _tray.ContextMenuStrip.Items.Add("編集画面を開く", TrayIcon("\uE70F"), (_, _) => ShowToFront());
@@ -652,6 +653,7 @@ public partial class MainWindow : Window
 
     private void Timer_Click(object sender, RoutedEventArgs e)
     {
+        UpdateIntervalMenu();
         TimerButton.ContextMenu.PlacementTarget = TimerButton;
         TimerButton.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         TimerButton.ContextMenu.IsOpen = true;
@@ -661,6 +663,12 @@ public partial class MainWindow : Window
     /// <param name="delaySeconds">範囲を選んでから撮影するまでの秒数。待つ間に、撮りたい画面の準備ができる。</param>
     private async void StartCapture(CaptureMode mode, bool hideSelf, int delaySeconds = 0)
     {
+        if (_recorder != null)
+        {
+            // インターバル撮影中のホットキーは、間隔を待たずに1枚撮る
+            if (delaySeconds == 0) _recorder.ShootNow();
+            return;
+        }
         if (_countdown != null && delaySeconds == 0)
         {
             // カウントダウン中にホットキーを押したら、選んである範囲を待たずに撮影する

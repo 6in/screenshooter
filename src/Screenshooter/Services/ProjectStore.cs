@@ -251,9 +251,10 @@ public sealed class ProjectStore
     }
 
     /// <summary>キャプチャ画像から新しい画像フォルダを作る。</summary>
-    public CaptureEntry CreateCapture(Project project, BitmapSource image, string? title = null, string? description = null)
+    /// <param name="takenAt">撮影した日時。省くと現在。</param>
+    public CaptureEntry CreateCapture(Project project, BitmapSource image, string? title = null, string? description = null, DateTime? takenAt = null)
     {
-        var now = DateTime.Now;
+        var now = takenAt ?? DateTime.Now;
         var id = NewCaptureId(project, now);
 
         var doc = new CaptureDocument

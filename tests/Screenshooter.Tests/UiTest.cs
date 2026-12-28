@@ -29,7 +29,7 @@ internal static class UiTest
         store.SaveProject(project);
 
         // App を使うと本物の起動処理が走り、実際の保存先に触れてしまう
-        _ = new Application { ThemeMode = ThemeMode.Light, ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        StartApplication();
         // 起動中のアプリとぶつからないキーにする
         var settings = new AppSettings { RootFolder = root, RegionHotkey = "Ctrl+Alt+Shift+F23", WindowHotkey = "Ctrl+Alt+Shift+F24" };
         var w = new MainWindow(settings)
@@ -550,7 +550,7 @@ internal static class UiTest
 
         var view = (EditorView)w.FindName("Editor");
         var menu = ((Button)w.FindName("TimerButton")).ContextMenu!;
-        Check(menu.Items.Count == 6, "タイマーの候補が足りない");
+        Check(menu.Items.OfType<MenuItem>().Count(x => x.Header is string t && t.Contains("秒後")) == 6, "タイマーの候補が足りない");
         T? Shown<T>() where T : Window => Application.Current.Windows.OfType<T>().FirstOrDefault(x => x.IsVisible);
         void Start(int item, CaptureResult selected)
         {
@@ -667,6 +667,9 @@ internal static class UiTest
         target.Close();
     }
 
+    /// <summary>Application は1つのプロセスに1つしか作れない。</summary>
+    internal static void StartApplication() => _ = Application.Current ?? new Application { ThemeMode = ThemeMode.Light, ShutdownMode = ShutdownMode.OnExplicitShutdown };
+
     internal static void WaitFor(Func<bool> done, int milliseconds)
     {
         var until = DateTime.UtcNow.AddMilliseconds(milliseconds);
@@ -690,7 +693,7 @@ internal static class UiTest
         }
     }
 
-    private static void Shot(Window w, string name)
+    internal static void Shot(Window w, string name)
     {
         if (Environment.GetEnvironmentVariable("SCREENSHOOTER_UI_SHOT") is not { Length: > 0 } dir) return;
         Directory.CreateDirectory(dir);

@@ -19,10 +19,14 @@ internal static class NativeMethods
     public const int DWMWA_CLOAKED = 14;
     public const uint PW_RENDERFULLCONTENT = 2;
     public const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
+    /// <summary>画面には見えたまま、画面の取得には写らない。Windows 10 2004 より前では使えない。</summary>
+    public const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
     public const int WM_HOTKEY = 0x0312;
 
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);

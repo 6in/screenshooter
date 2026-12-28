@@ -32,7 +32,7 @@ internal static partial class Program
                 GuideShot.Save(folder, _temp);
                 return 0;
             }
-            if (args is ["--part", "core" or "screen"]) _part = args[1];
+            if (args is ["--part", "core" or "screen" or "interval"]) _part = args[1];
             else if (args.Length > 0) { Console.WriteLine("使い方が違います: " + string.Join(' ', args)); return 2; }
             Test("無編集の出力は元画像と画素が一致する", UneditedIsIdentical);
             Test("プロジェクト配下に画像フォルダができる", FolderLayout);
@@ -59,6 +59,8 @@ internal static partial class Program
             Test("プロジェクトの出力", ExportProject);
             Test("アニメ GIF", Gif);
             Test("撮影情報の帯", Evidence);
+            Test("インターバル撮影の重複の判定", ShotDuplicates);
+            Test("インターバル撮影の一時フォルダ", IntervalFolder);
             Test("AI に見せるのは公開したプロジェクトだけ", AgentAccess);
             Test("AI に隠した部分を渡さず、利用者の図形も変えさせない", AgentHidesRedacted);
             Test("AI が指定した位置に図形が描かれる", AgentCoordinates);
@@ -67,18 +69,19 @@ internal static partial class Program
             Test("MCP のやり取り（新旧の版）", McpProtocol);
             Test("AI のプロセスとアプリの接続", AgentPipeConnection);
             Test("編集画面の操作と表示", UiTest.Run, true);
+            Test("インターバル撮影の通し操作", IntervalTest.Run, true, "interval");
         }
         finally { Directory.Delete(_temp, true); }
         Console.WriteLine(_failed == 0 ? "\nすべて成功" : $"\n{_failed} 件失敗");
         return _failed == 0 ? 0 : 1;
     }
 
-    /// <summary>--part core は画面やキー入力を使わないもの、--part screen は使うもの。別々のプロセスで同時に実行できる。</summary>
+    /// <summary>--part core は画面やキー入力を使わないもの、--part screen は使うもの、--part interval はインターバル撮影の通し操作。別々のプロセスで同時に実行できる。</summary>
     private static string? _part;
 
-    private static void Test(string name, Action body, bool screen = false)
+    private static void Test(string name, Action body, bool screen = false, string? part = null)
     {
-        if (_part != null && _part != (screen ? "screen" : "core")) return;
+        if (_part != null && _part != (part ?? (screen ? "screen" : "core"))) return;
         try { body(); Console.WriteLine("OK   " + name); }
         catch (Exception ex) { _failed++; Console.WriteLine($"FAIL {name}\n     {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}"); }
     }

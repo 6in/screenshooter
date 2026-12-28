@@ -11,6 +11,7 @@
 - 最新の公開版は [v0.1.5](https://github.com/6in/screenshooter/releases/tag/v0.1.5)。仕様書の機能はすべて実装済み。
 - **AI エージェントとの連携（MCP）は、v0.1.4 で初めて入った。** 最初の版は小さく作り、使ってみてから広げる方針。AI からの画面の撮影は、撮るタイミングを任せるのが難しいため、利用者が保留と決めた。代わりに、ほかの手段で撮った画像を受け取る `add_image` を v0.1.5 で加えた。並べ替え、出力、モザイクの追加も未定。
 - **撮影情報の帯（日時とユーザー名）も、v0.1.4 で入った。** v0.1.3 までに作った画像には撮影者の記録がなく、複製かどうかも分からない。推測で補わず、「作成日時」「出力者」と表示する。
+- **インターバル撮影は、v0.1.5 の後に入れた。まだ公開していない。** 録画の代わりとして利用者が選んだ。撮影中は保存だけを行い、重複の判定は終わってからまとめて行う（判定を誤っても画像を失わないため）。
 - テストは手元と GitHub Actions の両方で成功している。
 
 ## 2. 作業を始める
@@ -39,6 +40,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 | `Capture/ScreenSnapshot.cs` | 全モニターの静止画とウィンドウ一覧。隠れたウィンドウは `PrintWindow` で取得 |
 | `Capture/CaptureOverlay.cs` | 範囲・ウィンドウの選択画面 |
 | `Capture/CountdownWindow.cs`, `AreaFrame.cs` | タイマーの残り秒数と、撮影範囲の枠 |
+| `Capture/IntervalRecorder.cs`, `IntervalPanel.cs` | インターバル撮影の繰り返しと、撮影中の表示 |
 | `Capture/ScreenCursor.cs` | 撮影時のカーソルの種類・位置・大きさ |
 | `Capture/HotkeyService.cs`, `KeyboardHook.cs` | ホットキー。通常は `RegisterHotKey`、Win キーを含むものだけフック |
 | `Editing/EditorSession.cs` | タブ1つ分の状態。編集、Undo/Redo、保存 |
@@ -53,6 +55,8 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 | `Services/ProjectStore.cs`, `ExportService.cs` | フォルダの読み書き / 画像出力とクリップボード |
 | `Services/ProjectExporter.cs`, `Slideshow.cs`, `AnimatedGif.cs` | プロジェクトの出力。HTML と Markdown / スライドショー / GIF |
 | `Services/EvidenceBand.cs` | 撮影情報の帯。コピー、保存、プロジェクトの出力の直前に付ける |
+| `Services/IntervalSession.cs`, `ShotComparer.cs` | インターバル撮影の一時フォルダ / 重複の判定 |
+| `Views/IntervalDialog.cs`, `IntervalReviewDialog.cs`, `MainWindow.Interval.cs` | インターバル撮影を始める画面 / 選ぶ画面 / 全体の流れ |
 | `Views/ExportDialog.cs`, `ListReorder.cs` | 出力画面 / 一覧の並べ替え |
 | `Agent/McpServer.cs`, `AgentToolList.cs` | MCP のやり取り / AI に見せる道具の説明 |
 | `Agent/AgentPipe.cs` | `--mcp` のプロセスと起動中のアプリをつなぐ名前付きパイプ |
@@ -101,6 +105,8 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 - **`installer/Screenshooter.iss` は BOM 付き UTF-8。** BOM がないと日本語が化ける。`AppId` は変えない（変えると別のアプリとして入り、上書きできなくなる）。
 - **csproj の XML コメントに `--` を書かない。** ビルドエラーになる。
 - **MCP は 2026-07-28 版で `initialize` がなくなった。** 要求ごとに `_meta` で版を示す方式になり、`server/discover` が必須になった。古いクライアントも多いので、`McpServer` は両方に答える。
+- **ファイルから読んだ画像（`BitmapFrame`）は、固定してあっても、別のスレッドで保存すると例外になる。** `IntervalSession.Load` のように、画素だけの画像に作り直して渡す。
+- **`IntervalSession.FindPending` は撮影中にも呼ばれる。** ここで空のフォルダを消すと、撮り始めたばかりの撮影が壊れる。
 - **`--mcp` の標準出力には、MCP の返事以外を書かない。** 1行でも混ざると通信が壊れる。
 - **`--mcp` のプロセスは、AI のアプリが動いている間ずっと残り、exe をロックする。** `Screenshooter-Running` の目印は付けず、代わりにインストーラーが `Screenshooter-Mcp-Exit` の合図を送って終わらせる。開発中に exe を置き換えられないときも、これを疑う。
 - **PowerShell は、引用符のない `--` を取り除くことがある。** 設定画面でコピーする `claude mcp add` のコマンドでは `"--"` と書いている。
@@ -109,7 +115,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 
 `Program.cs` が順に実行し、失敗があれば終了コード 1 を返す。追加は `Test("名前", メソッド)` を1行足す。プロジェクトの出力は `ExportTests.cs`、AI の操作は `AgentTests.cs`、撮影情報の帯は `EvidenceTests.cs` にある。
 
-`--part core`（画面を使わない）と `--part screen`（画面やキー入力を使う）に分けて、同時に実行することもできる。画面を使うテストには `Test` の3番目の引数に `true` を渡す。
+`--part core`（画面を使わない）、`--part screen`（画面やキー入力を使う）、`--part interval`（インターバル撮影の通し操作）に分けて、同時に実行することもできる。画面を使うテストには `Test` の3番目の引数に `true` を渡す。
 
 - **UI テストで `new App()` を使わない。** 本物の起動処理が走り、利用者の保存先に触れる。`new Application { ... }` を使う。
 - **手元で実行すると、画面の左上に小さな窓が一瞬出て、`Win+Shift+S` のキー入力が実際に送られる。** 実行中はキーボードに触らない。
@@ -134,6 +140,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 
 - 実際のマウスで範囲を選び、撮影が終わるまでの通し操作
 - タイマーで、開いたメニューを撮ること
+- インターバル撮影を実際のマウスで始めること、長時間の撮影、実際のアプリの画面での重複の判定（テストは単純な図形だけ）
 - 複数モニター、特に拡大率が異なる場合
 - 撮影時のカーソルの大きさが、画面での見た目と一致するか
 - トレイメニューと右クリックメニューの見た目

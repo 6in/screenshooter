@@ -154,6 +154,19 @@ internal static class GuideShot
             SaveDialog(new SettingsDialog(w, settings), "settings");
             SaveDialog(new ResizeDialog(w, s.Doc), "resize");
 
+            // インターバル撮影: 入力が進む画面と、変化のなかった画面
+            var session = IntervalSession.Create(steps.Name, null);
+            var frames = new[] { ("", ""), ("見本 太郎", ""), ("見本 太郎", ""), ("見本 太郎", "taro@example.com"), ("見本 太郎", "taro@example.com") }
+                .Select(x => ReadmeShot.Sample("お客様情報", "お名前", x.Item1, "メール", x.Item2, "電話番号", "")).ToList();
+            for (int i = 0; i < frames.Count; i++) session.Add(frames[i], new DateTime(2026, 1, 15, 10, 30, 3 + i * 3), false, null);
+            var review = new IntervalReviewDialog(w, session, store.LoadProjects(), project, settings, null, new ReviewActions(_ => null, store.CreateProject, (_, _, _) => throw new NotSupportedException())) { ShowActivated = false };
+            review.Show();
+            UiTest.WaitFor(() => review.Analysis.IsCompleted && review.Items.Count == frames.Count, 10000);
+            review.List.SelectedIndex = 3;
+            UiTest.WaitFor(() => false, 500);
+            SaveDialog(review, "interval");
+            session.Delete();
+
             var entries = ProjectStore.InOrder(steps, store.LoadEntries(steps));
             foreach (var entry in entries)
             {
