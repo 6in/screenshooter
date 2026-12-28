@@ -232,6 +232,10 @@
                         <Button Style="{StaticResource Bar}" Click="Export_Click" ToolTip="画像として保存 (Ctrl+S)" AutomationProperties.Name="画像として保存">
                             <TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;"/>
                         </Button>
+                        <Button x:Name="PlayButton" Style="{StaticResource Bar}" Margin="14,0,0,0" Click="Play_Click" ToolTip="再生 (F5)　開いているタブを自動で切り替えて表示" AutomationProperties.Name="再生">
+                            <Button.ContextMenu><ContextMenu/></Button.ContextMenu>
+                            <TextBlock x:Name="PlayIcon" Style="{StaticResource Glyph}" Text="&#xE768;"/>
+                        </Button>
                     </WrapPanel>
                 </WrapPanel>
             </DockPanel>

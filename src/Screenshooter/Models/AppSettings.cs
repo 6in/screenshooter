@@ -40,6 +40,8 @@ public sealed class AppSettings
     public int IntervalMinutes { get; set; }
     /// <summary>インターバル撮影で、直前とほぼ同じ画像にも初めからチェックを付ける。</summary>
     public bool IntervalKeepsDuplicates { get; set; }
+    /// <summary>タブの再生で、切り替える間隔の秒数。</summary>
+    public double PlaybackSeconds { get; set; } = 1;
     /// <summary>AI エージェント（MCP）からの接続を受け付ける。</summary>
     public bool AllowAgents { get; set; }
     /// <summary>ほかの手段で撮った画像を、AI が追加することも許す。</summary>

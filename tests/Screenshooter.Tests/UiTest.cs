@@ -162,7 +162,7 @@ internal static class UiTest
             // アイコンだけのボタンには、必ずヒントと読み上げの名前がある
             foreach (var b in Descendants<ButtonBase>((DependencyObject)w.Content).Where(b => b.IsVisible && !Descendants<TextBlock>(b).Any(t => t.Text.Any(c => c < 0xE000 && !char.IsWhiteSpace(c)))).Where(b => b is RadioButton or Button { Content: System.Windows.Shapes.Path or TextBlock }))
                 Check(b.ToolTip is string { Length: > 0 }, "ヒントのないボタンがある: " + b.Name);
-            foreach (var name in new[] { "矩形キャプチャ", "ウィンドウキャプチャ", "タイマー", "画像を複製", "コピー", "貼り付け", "画像として保存", "トリミング解除", "サイズ変更…", "最前面へ", "最背面へ", "図形を複製", "削除" })
+            foreach (var name in new[] { "矩形キャプチャ", "ウィンドウキャプチャ", "タイマー", "画像を複製", "コピー", "貼り付け", "画像として保存", "再生", "トリミング解除", "サイズ変更…", "最前面へ", "最背面へ", "図形を複製", "削除" })
                 Check(Descendants<Button>(w).Count(b => System.Windows.Automation.AutomationProperties.GetName(b) == name && b.ToolTip is string) == 1, "名前かヒントがない: " + name);
             // 撮影情報: 設定画面で選んだ位置に帯が付き、知らせにも出る
             void SetEvidence(EvidencePosition value)
@@ -189,6 +189,7 @@ internal static class UiTest
             ProjectOutput(w, settings, store);
             Agent(w, settings, store);
             Timer(w, settings);
+            Playback(w, settings);
         }
         finally
         {
@@ -196,6 +197,97 @@ internal static class UiTest
             w.DisposeServices();
             w.Hide();
         }
+    }
+
+    /// <summary>タブの再生。順番どおりに切り替わり、操作を始めると止まる。</summary>
+    private static void Playback(MainWindow w, AppSettings settings)
+    {
+        var tabs = (ListBox)w.FindName("Tabs");
+        var editor = (EditorView)w.FindName("Editor");
+        var play = (Button)w.FindName("PlayButton");
+        var items = play.ContextMenu!.Items.OfType<MenuItem>().ToList();
+        EditorSession Tab(int i) => (EditorSession)tabs.Items[i];
+        void Click(MenuItem x) => x.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        void Key(Key key) => w.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(w)!, 0, key) { RoutedEvent = UIElement.PreviewKeyDownEvent });
+        MouseButtonEventArgs Press(UIElement on)
+        {
+            var e = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseDownEvent };
+            on.RaiseEvent(e);
+            return e;
+        }
+        List<EditorSession> Watch(int count)
+        {
+            var seen = new List<EditorSession> { editor.Session! };
+            WaitFor(() => { if (editor.Session != seen[^1]) seen.Add(editor.Session!); return seen.Count >= count; }, 4000);
+            return seen;
+        }
+
+        Click(items.Single(x => x.Tag is 3.0));
+        Check(settings.PlaybackSeconds == 3 && AppSettings.Load().PlaybackSeconds == 3 && items.Count(x => x.IsChecked) == 1, "間隔を選べない");
+        // 選んである間隔だけに、目に見えるチェックが付く
+        play.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump();
+        var bmp = new RenderTargetBitmap((int)play.ContextMenu.ActualWidth, (int)play.ContextMenu.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        bmp.Render(play.ContextMenu);
+        if (Environment.GetEnvironmentVariable("SCREENSHOOTER_UI_SHOT") is { Length: > 0 } dir) ImageFiles.SavePng(bmp, Path.Combine(dir, "playback-menu.png"));
+        Check(items.Where(x => x.Tag is double).All(x => x.IsCheckable && x.IsChecked == (x.Tag is 3.0)), "選んだ間隔にチェックが付かない");
+        play.ContextMenu.IsOpen = false;
+        Pump();
+
+        while (tabs.Items.Count < 3) { Descendants<Button>(w).Single(b => b.ToolTip is string t && t.Contains("Ctrl+Shift+D")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); Pump(); }
+        int n = tabs.Items.Count;
+        var all = tabs.Items.Cast<EditorSession>().ToList();
+        var shapes = all.Select(s => s.Doc.Shapes.Count).ToList();
+        settings.PlaybackSeconds = 5;
+        Click(items[0]);
+        Pump();
+        Shot(w, "playback");
+        play.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        settings.PlaybackSeconds = 0.1;
+
+        // すべて: 途中のタブから始めても左端から順に進み、右端の次は左端に戻る
+        tabs.SelectedItem = Tab(1);
+        Check(all[0].Doc.Shapes.Count > 0, "図形のあるタブで試していない");
+        all[0].Selected = all[0].Doc.Shapes[0];
+        Click(items[0]);
+        Check(w.IsPlaying && editor.Session == Tab(0) && Tab(0).Selected == null, "左端のタブから始まらないか、選択の枠が残る");
+        Check(System.Windows.Automation.AutomationProperties.GetName(play) == "停止", "停止ボタンに変わらない");
+        Check(Watch(n + 2).SequenceEqual([.. all, all[0], all[1]]), "タブが順番に切り替わらない");
+        play.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        var stopped = editor.Session;
+        WaitFor(() => false, 250);
+        Check(!w.IsPlaying && editor.Session == stopped && System.Windows.Automation.AutomationProperties.GetName(play) == "再生", "ボタンで止まらない");
+        Check(all.All(s => s.Render().PixelWidth == s.Doc.FinalWidth), "止めた後に画像を使えない");
+
+        // 交互: 右端では左端が相手になる
+        tabs.SelectedItem = Tab(1);
+        Click(items[1]);
+        Check(Watch(4).SequenceEqual([all[1], all[2], all[1], all[2]]), "次のタブと交互に切り替わらない");
+        Key(System.Windows.Input.Key.Delete);
+        Check(!w.IsPlaying, "キーで止まらない");
+        tabs.SelectedItem = Tab(n - 1);
+        Click(items[1]);
+        Check(Watch(3).SequenceEqual([all[n - 1], all[0], all[n - 1]]), "右端のタブで、左端と交互にならない");
+        Check(Press(editor.Canvas).Handled && !w.IsPlaying, "画像の上のクリックで止まらないか、編集が始まる");
+
+        Key(System.Windows.Input.Key.F5);
+        Check(w.IsPlaying && editor.Session == all[0], "F5 で始まらない");
+        Check(!Press(tabs).Handled && !w.IsPlaying, "タブのクリックで止まらないか、選べない");
+        Key(System.Windows.Input.Key.F5);
+        tabs.SelectedItem = Tab(2);
+        WaitFor(() => !w.IsPlaying, 1000);
+        Check(!w.IsPlaying && editor.Session == all[2], "タブを選んでも再生が続く");
+        Check(all.Select(s => s.Doc.Shapes.Count).SequenceEqual(shapes), "再生で図形が変わった");
+
+        // 交互に表示しているタブを閉じたら止まる
+        tabs.SelectedItem = Tab(0);
+        Click(items[1]);
+        w.CloseTab(all[1]);
+        WaitFor(() => !w.IsPlaying, 1000);
+        Check(!w.IsPlaying, "相手のタブを閉じても再生が続く");
+        while (tabs.Items.Count > 1) w.CloseTab(Tab(tabs.Items.Count - 1));
+        Click(items[0]);
+        Check(!w.IsPlaying && ((TextBlock)w.FindName("ToastText")).Text.Contains("2つ以上"), "タブが1つのときの案内が出ない");
     }
 
     /// <summary>一覧の「…」ボタンは、そのプロジェクトを選んで操作のメニューを開く。</summary>

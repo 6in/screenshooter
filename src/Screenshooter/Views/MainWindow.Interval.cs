@@ -76,6 +76,7 @@ public partial class MainWindow
     internal async Task RecordAsync(CaptureMode mode, int seconds, int minutes)
     {
         if (_capturing || CurrentProject is not { } project) return;
+        StopPlayback();
         _capturing = true;
         IntervalSession? session = null;
         var end = IntervalEnd.Stopped;

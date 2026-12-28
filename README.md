@@ -39,6 +39,7 @@ dotnet run --project tests/Screenshooter.Tests -- --guide-shots docs/images/guid
 | Ctrl+Shift+D / Ctrl+D | 画像を複製 / 図形を複製 |
 | Ctrl+Z / Ctrl+Y | 元に戻す / やり直し |
 | Ctrl+ホイール、Ctrl+0、Ctrl+1 | 拡大縮小、全体表示、等倍 |
+| F5 / Shift+F5 | すべてのタブを順に表示 / このタブと次のタブを交互に表示 |
 
 「タイマー」ボタンかトレイメニューから、範囲やウィンドウを選んでから3・5・10秒後に撮影することもできます。開いたメニューなど、操作すると消える表示を撮るときに便利です。
 

@@ -72,6 +72,14 @@ public sealed class EditorSession : INotifyPropertyChanged
         }
     }
 
+    public bool IsImageLoaded => _cache != null;
+
+    /// <summary>読み込んだ画像を手放す。次に使うときに読み直す。サムネイルの更新に要るので、保存前の編集があれば残す。</summary>
+    public void ReleaseImage()
+    {
+        if (!Dirty) _cache = null;
+    }
+
     public BitmapSource Render() => DocumentRenderer.Render(Doc, BaseImage);
 
     // ---- 編集と履歴 ----

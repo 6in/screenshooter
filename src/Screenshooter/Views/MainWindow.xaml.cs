@@ -86,6 +86,7 @@ public partial class MainWindow : Window
             TimerButton.ContextMenu.Items.Add(item);
         }
         AddIntervalMenu(timer);
+        InitPlayback();
         _tray.ContextMenuStrip.Items.Add(timer);
         _tray.ContextMenuStrip.Items.Add(new Forms.ToolStripSeparator());
         _tray.ContextMenuStrip.Items.Add("編集画面を開く", TrayIcon("\uE70F"), (_, _) => ShowToFront());
@@ -131,6 +132,7 @@ public partial class MainWindow : Window
         base.OnClosing(e);
         if (_exiting) return;
         e.Cancel = true;
+        StopPlayback();
         if (!_settings.CloseToTray) { ExitApp(); return; }
         SaveAll();
         Hide();
@@ -209,6 +211,7 @@ public partial class MainWindow : Window
     private void ProjectList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (CurrentProject is not { } project) return;
+        StopPlayback();
         Editor.CommitText();
         SaveDirty(false);
         if (e.RemovedItems.Count > 0 && e.RemovedItems[0] is Project old && _sessions.ContainsKey(old))
@@ -592,9 +595,11 @@ public partial class MainWindow : Window
         _loading = false;
     }
 
+    internal bool CloseTab(EditorSession s) => RemoveTab(s, true);
+
     private void CloseTab_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is EditorSession s && RemoveTab(s, true)) SaveTabs();
+        if ((sender as FrameworkElement)?.DataContext is EditorSession s && CloseTab(s)) SaveTabs();
     }
 
     private void Tabs_MouseDown(object sender, MouseButtonEventArgs e)
@@ -674,6 +679,7 @@ public partial class MainWindow : Window
         }
         // 確認画面などを表示中は始めない（IsEnabled はモーダル表示中も true のため、所有ウィンドウで見る）
         if (_capturing || OwnedWindows.Count > 0) return;
+        StopPlayback();
         _capturing = true;
         bool hidden = false;
         try
@@ -1061,6 +1067,7 @@ public partial class MainWindow : Window
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
+        if (!e.Handled && PlaybackKey(e)) { e.Handled = true; return; }
         if (e.Handled || _current is not { } s || Keyboard.FocusedElement is TextBox) return;
         bool inList = Keyboard.FocusedElement is ListBoxItem or ComboBoxItem or MenuItem or ListBox;
         e.Handled = Keyboard.Modifiers switch
