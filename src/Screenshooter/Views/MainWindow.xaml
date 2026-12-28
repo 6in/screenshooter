@@ -26,20 +26,21 @@
             <Setter Property="Padding" Value="9,6"/>
             <Setter Property="Margin" Value="0,0,4,0"/>
             <Setter Property="Focusable" Value="False"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="300"/>
+            <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
         </Style>
         <Style x:Key="ToolButton" TargetType="RadioButton">
             <Setter Property="GroupName" Value="Tools"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Margin" Value="0,0,3,0"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="300"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="B" CornerRadius="5" Padding="8,5" Background="Transparent">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Width="16" Height="16" Stroke="#30343C" StrokeThickness="1.6"
+                        <!-- 名前（Content）は表示せず、ヒントと読み上げに使う -->
+                        <Border x:Name="B" CornerRadius="5" Padding="9,7" Background="Transparent">
+                            <Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Width="16" Height="16" Stroke="#30343C" StrokeThickness="1.6"
                                       StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
-                                <ContentPresenter Margin="6,0,0,0" VerticalAlignment="Center"/>
-                            </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -208,37 +209,28 @@
                     <TextBlock Style="{StaticResource Glyph}" Text="&#xE713;"/>
                 </Button>
                 <WrapPanel>
-                    <Button x:Name="RegionButton" Style="{StaticResource Bar}" Click="CaptureRegion_Click">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="M1,5 V1 H5 M11,1 H15 V5 M15,11 V15 H11 M5,15 H1 V11" Width="16" Height="16" Stroke="#1F5FBF" StrokeThickness="1.8"/>
-                            <TextBlock Style="{StaticResource IconText}" Text="矩形キャプチャ"/>
-                        </StackPanel>
+                    <Button x:Name="RegionButton" Style="{StaticResource Bar}" Click="CaptureRegion_Click" AutomationProperties.Name="矩形キャプチャ">
+                        <Path Data="M1,5 V1 H5 M11,1 H15 V5 M15,11 V15 H11 M5,15 H1 V11" Width="16" Height="16" Stroke="#1F5FBF" StrokeThickness="1.8"/>
                     </Button>
-                    <Button x:Name="WindowButton" Style="{StaticResource Bar}" Click="CaptureWindow_Click">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="M1,2 H15 V14 H1 Z M1,5.5 H15" Width="16" Height="16" Stroke="#1F5FBF" StrokeThickness="1.8"/>
-                            <TextBlock Style="{StaticResource IconText}" Text="ウィンドウ"/>
-                        </StackPanel>
+                    <Button x:Name="WindowButton" Style="{StaticResource Bar}" Click="CaptureWindow_Click" AutomationProperties.Name="ウィンドウキャプチャ">
+                        <Path Data="M1,2 H15 V14 H1 Z M1,5.5 H15" Width="16" Height="16" Stroke="#1F5FBF" StrokeThickness="1.8"/>
                     </Button>
-                    <Button x:Name="TimerButton" Style="{StaticResource Bar}" Margin="0,0,14,0" Click="Timer_Click" ToolTip="範囲を選んでから、数秒後にキャプチャ（開いたメニューなども撮れます）">
+                    <Button x:Name="TimerButton" Style="{StaticResource Bar}" Margin="0,0,14,0" Click="Timer_Click" ToolTip="タイマー　範囲を選んでから、数秒後にキャプチャ。一定間隔での撮影もここから" AutomationProperties.Name="タイマー">
                         <Button.ContextMenu><ContextMenu/></Button.ContextMenu>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE916;" Foreground="#1F5FBF"/>
-                            <TextBlock Style="{StaticResource IconText}" Text="タイマー"/>
-                        </StackPanel>
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE916;" Foreground="#1F5FBF"/>
                     </Button>
                     <WrapPanel x:Name="DocActions">
                         <Button x:Name="UndoButton" Style="{StaticResource Bar}" Click="Undo_Click" ToolTip="元に戻す (Ctrl+Z)"><TextBlock Style="{StaticResource Glyph}" Text="&#xE7A7;"/></Button>
                         <Button x:Name="RedoButton" Style="{StaticResource Bar}" Margin="0,0,14,0" Click="Redo_Click" ToolTip="やり直し (Ctrl+Y)"><TextBlock Style="{StaticResource Glyph}" Text="&#xE7A6;"/></Button>
-                        <Button Style="{StaticResource Bar}" Click="DuplicateImage_Click" ToolTip="画像と図形を複製して、プロジェクトに追加 (Ctrl+Shift+D)"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M1,5 H11 V15 H1 Z M5,5 V1 H15 V11 H11 M6,7.5 V12.5 M3.5,10 H8.5"/><TextBlock Style="{StaticResource IconText}" Text="画像を複製"/></StackPanel></Button>
-                        <Button Style="{StaticResource Bar}" Click="Copy_Click" ToolTip="画像をクリップボードにコピー (Ctrl+C)">
-                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8C8;"/><TextBlock Style="{StaticResource IconText}" Text="コピー"/></StackPanel>
+                        <Button Style="{StaticResource Bar}" Click="DuplicateImage_Click" ToolTip="画像を複製 (Ctrl+Shift+D)　図形ごと複製して、プロジェクトに追加" AutomationProperties.Name="画像を複製"><Path Style="{StaticResource IconPath}" Data="M1,5 H11 V15 H1 Z M5,5 V1 H15 V11 H11 M1,13 L4.5,9.5 L7,12 L8.5,10.5 L11,13"/></Button>
+                        <Button Style="{StaticResource Bar}" Click="Copy_Click" ToolTip="コピー (Ctrl+C)　画像をクリップボードへ" AutomationProperties.Name="コピー">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE8C8;"/>
                         </Button>
-                        <Button x:Name="PasteButton" Style="{StaticResource Bar}" Click="Paste_Click" ToolTip="クリップボードの画像を、この画像の中に貼り付け (Ctrl+V)">
-                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE77F;"/><TextBlock Style="{StaticResource IconText}" Text="貼り付け"/></StackPanel>
+                        <Button x:Name="PasteButton" Style="{StaticResource Bar}" Click="Paste_Click" ToolTip="貼り付け (Ctrl+V)　クリップボードの画像を、この画像の中に重ねる" AutomationProperties.Name="貼り付け">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE77F;"/>
                         </Button>
-                        <Button Style="{StaticResource Bar}" Click="Export_Click" ToolTip="画像として保存 (Ctrl+S)">
-                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;"/><TextBlock Style="{StaticResource IconText}" Text="画像として保存"/></StackPanel>
+                        <Button Style="{StaticResource Bar}" Click="Export_Click" ToolTip="画像として保存 (Ctrl+S)" AutomationProperties.Name="画像として保存">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;"/>
                         </Button>
                     </WrapPanel>
                 </WrapPanel>
@@ -291,20 +283,14 @@
                             <RadioButton x:Name="ToolRedaction" Style="{StaticResource ToolButton}" Content="モザイク" ToolTip="モザイク/ぼかし/塗りつぶし (M)" Tag="M1,1 H15 V15 H1 Z M1,5.7 H15 M1,10.3 H15 M5.7,1 V15 M10.3,1 V15" Checked="Tool_Checked"/>
                             <RadioButton x:Name="ToolCrop" Style="{StaticResource ToolButton}" Content="トリミング" ToolTip="トリミング (C)" Tag="M4,0 V12 H16 M0,4 H12 V16" Checked="Tool_Checked"/>
                             <Border Width="1" Background="#DDE1E7" Margin="6,3,10,3"/>
-                            <Button x:Name="UncropButton" Style="{StaticResource Bar}" Click="Uncrop_Click"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M4,0 V12 H16 M0,4 H12 V16 M1,15 L15,1"/><TextBlock Style="{StaticResource IconText}" Text="トリミング解除"/></StackPanel></Button>
-                            <Button Style="{StaticResource Bar}" Click="Resize_Click"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M9,1 H15 V7 M15,1 L9.5,6.5 M7,15 H1 V9 M1,15 L6.5,9.5"/><TextBlock Style="{StaticResource IconText}" Text="サイズ変更…"/></StackPanel></Button>
-                            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M1,8 A7,7 0 1 1 15,8 A7,7 0 1 1 1,8 Z M8,1 A7,7 0 0 1 8,15 Z" Margin="8,0,6,0"/>
-                            <TextBlock Style="{StaticResource PropLabel}" Text="白黒"/>
-                            <ComboBox x:Name="GrayBox" Width="140" SelectionChanged="Gray_Changed" Focusable="False">
+                            <Button x:Name="UncropButton" Style="{StaticResource Bar}" Click="Uncrop_Click" ToolTip="トリミング解除" AutomationProperties.Name="トリミング解除"><Path Style="{StaticResource IconPath}" Data="M4,0 V12 H16 M0,4 H12 V16 M1,15 L15,1"/></Button>
+                            <Button Style="{StaticResource Bar}" Click="Resize_Click" ToolTip="サイズ変更…" AutomationProperties.Name="サイズ変更…"><Path Style="{StaticResource IconPath}" Data="M9,1 H15 V7 M15,1 L9.5,6.5 M7,15 H1 V9 M1,15 L6.5,9.5"/></Button>
+                            <StackPanel Orientation="Horizontal" Background="Transparent" ToolTip="白黒　画像だけ、または図形も含めて白黒にする" ToolTipService.InitialShowDelay="300"><Path Style="{StaticResource IconPath}" Data="M1,8 A7,7 0 1 1 15,8 A7,7 0 1 1 1,8 Z M8,1 A7,7 0 0 1 8,15 Z" Margin="8,0,6,0"/>
+                            <ComboBox x:Name="GrayBox" AutomationProperties.Name="白黒" Width="140" SelectionChanged="Gray_Changed" Focusable="False">
                                 <ComboBoxItem Content="なし"/>
                                 <ComboBoxItem Content="画像だけ"/>
                                 <ComboBoxItem Content="図形も含む"/>
                             </ComboBox></StackPanel>
-                            <StackPanel Orientation="Horizontal" ToolTip="コピー、保存、出力をする画像の外側に、日時とユーザー名を付けます">
-                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE8EC;" Margin="16,0,6,0"/>
-                                <TextBlock Style="{StaticResource PropLabel}" Text="撮影情報"/>
-                                <ComboBox x:Name="EvidenceBox" Width="150" SelectionChanged="Evidence_Changed" Focusable="False" AutomationProperties.Name="撮影情報"/>
-                            </StackPanel>
                         </WrapPanel>
                         <!-- 図形の設定 -->
                         <WrapPanel DockPanel.Dock="Top" Margin="12,2,8,7" MinHeight="36">
@@ -360,13 +346,13 @@
                                 <TextBlock x:Name="CursorSizeText" Width="30" VerticalAlignment="Center" Margin="6,0,0,0"/>
                             </StackPanel>
                             <StackPanel x:Name="PropImage" Orientation="Horizontal" Margin="0,2,12,2">
-                                <Button x:Name="ResetImageButton" Style="{StaticResource Bar}" Click="ResetImage_Click" ToolTip="貼り付けた画像を等倍に戻す"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M1,2 H15 V14 H1 Z M5,5.5 V10.5 M11,5.5 V10.5 M8,6.5 V6.7 M8,9.3 V9.5"/><TextBlock Style="{StaticResource IconText}" Text="元の大きさ"/></StackPanel></Button>
+                                <Button x:Name="ResetImageButton" Style="{StaticResource Bar}" Click="ResetImage_Click" ToolTip="元の大きさ　貼り付けた画像を等倍に戻す" AutomationProperties.Name="元の大きさ"><Path Style="{StaticResource IconPath}" Data="M1,2 H15 V14 H1 Z M5,5.5 V10.5 M11,5.5 V10.5 M8,6.5 V6.7 M8,9.3 V9.5"/></Button>
                             </StackPanel>
                             <StackPanel x:Name="PropActions" Orientation="Horizontal" Margin="0,2,0,2">
-                                <Button Style="{StaticResource Bar}" Click="ToFront_Click"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M1,1 H15 M8,15 V4.5 M3.5,9 L8,4.5 L12.5,9"/><TextBlock Style="{StaticResource IconText}" Text="最前面へ"/></StackPanel></Button>
-                                <Button Style="{StaticResource Bar}" Click="ToBack_Click"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M1,15 H15 M8,1 V11.5 M3.5,7 L8,11.5 L12.5,7"/><TextBlock Style="{StaticResource IconText}" Text="最背面へ"/></StackPanel></Button>
-                                <Button Style="{StaticResource Bar}" Click="Duplicate_Click" ToolTip="選択中の図形を複製 (Ctrl+D)"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="M1,5 H11 V15 H1 Z M5,5 V1 H15 V11 H11 M6,7.5 V12.5 M3.5,10 H8.5"/><TextBlock Style="{StaticResource IconText}" Text="図形を複製"/></StackPanel></Button>
-                                <Button Style="{StaticResource Bar}" Click="DeleteShape_Click" ToolTip="選択中の図形を削除 (Delete)"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE74D;"/><TextBlock Style="{StaticResource IconText}" Text="削除"/></StackPanel></Button>
+                                <Button Style="{StaticResource Bar}" Click="ToFront_Click" ToolTip="最前面へ" AutomationProperties.Name="最前面へ"><Path Style="{StaticResource IconPath}" Data="M1,1 H15 M8,15 V4.5 M3.5,9 L8,4.5 L12.5,9"/></Button>
+                                <Button Style="{StaticResource Bar}" Click="ToBack_Click" ToolTip="最背面へ" AutomationProperties.Name="最背面へ"><Path Style="{StaticResource IconPath}" Data="M1,15 H15 M8,1 V11.5 M3.5,7 L8,11.5 L12.5,7"/></Button>
+                                <Button Style="{StaticResource Bar}" Click="Duplicate_Click" ToolTip="図形を複製 (Ctrl+D)" AutomationProperties.Name="図形を複製"><Path Style="{StaticResource IconPath}" Data="M1,5 H11 V15 H1 Z M5,5 V1 H15 V11 H11 M6,7.5 V12.5 M3.5,10 H8.5"/></Button>
+                                <Button Style="{StaticResource Bar}" Click="DeleteShape_Click" ToolTip="削除 (Delete)" AutomationProperties.Name="削除"><TextBlock Style="{StaticResource Glyph}" Text="&#xE74D;"/></Button>
                             </StackPanel>
                             <TextBlock x:Name="PropHint" VerticalAlignment="Center" Foreground="#6B7280"/>
                         </WrapPanel>

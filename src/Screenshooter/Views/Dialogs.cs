@@ -258,11 +258,14 @@ public sealed class SettingsDialog : DialogBase
     private readonly TextBox _root, _inbox;
     private readonly HotkeyBox _region, _window;
     private readonly CheckBox _cursor, _tray, _agents, _images;
+    private readonly ComboBox _evidence = new() { Width = 150, ItemsSource = ExportDialog.EvidenceChoices, Margin = new Thickness(10, 0, 0, 0) };
 
     public string RootFolder => _root.Text.Trim();
     public string RegionHotkey => _region.Text;
     public string WindowHotkey => _window.Text;
     public bool IncludeCursor => _cursor.IsChecked == true;
+    /// <summary>コピーと画像の保存で付ける、撮影情報の帯の位置。</summary>
+    public EvidencePosition Evidence { get => (EvidencePosition)Math.Max(0, _evidence.SelectedIndex); internal set => _evidence.SelectedIndex = (int)value; }
     public bool CloseToTray => _tray.IsChecked == true;
     public bool AllowAgents => _agents.IsChecked == true;
     public bool AllowAgentImages => _images.IsChecked == true;
@@ -290,7 +293,7 @@ public sealed class SettingsDialog : DialogBase
         _region = new HotkeyBox(s.RegionHotkey);
         _window = new HotkeyBox(s.WindowHotkey);
         _cursor = new CheckBox { Content = "マウスカーソルを画像に含める", IsChecked = s.IncludeCursor, Margin = new Thickness(0, 18, 0, 0) };
-        _tray = new CheckBox { Content = "ウィンドウを閉じても、トレイに常駐してホットキーを使えるようにする", IsChecked = s.CloseToTray, Margin = new Thickness(0, 10, 0, 0) };
+        _tray = new CheckBox { Content = "ウィンドウを閉じても、トレイに常駐してホットキーを使えるようにする", IsChecked = s.CloseToTray, Margin = new Thickness(0, 18, 0, 0) };
 
         _agents = new CheckBox { Content = "AI エージェントからの操作を許可する（MCP）", IsChecked = s.AllowAgents, Margin = new Thickness(0, 18, 0, 0) };
         var copied = Note("");
@@ -346,6 +349,14 @@ public sealed class SettingsDialog : DialogBase
         Body.Children.Add(Note("Win+Shift+S など Windows が使っているキーも選べます。このアプリの起動中は、Windows 側の機能の代わりに動きます。Win キーを使う場合は、キー入力を監視して判定します（記録はしません）。"));
         Body.Children.Add(_cursor);
         Body.Children.Add(Note("キャプチャを始めた瞬間（タイマーでは撮影の瞬間）のカーソルを、見やすい絵で描き込みます。画像の一部になるので、後から消したり動かしたりはできません。"));
+        Evidence = s.Evidence;
+        System.Windows.Automation.AutomationProperties.SetName(_evidence, "コピーと保存に撮影情報を付ける");
+        Body.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Margin = new Thickness(0, 18, 0, 0),
+            Children = { new TextBlock { Text = "コピーと保存に撮影情報を付ける", VerticalAlignment = VerticalAlignment.Center }, _evidence },
+        });
+        Body.Children.Add(Note("撮影した日時とユーザー名の帯を、画像の外側に付けます。プロジェクトの出力で付けるかどうかは、出力の画面で選びます。"));
         Body.Children.Add(_tray);
         Body.Children.Add(_agents);
         Body.Children.Add(Note("AI が使えるのは、プロジェクトの「…」で「AI に公開」を選んだプロジェクトだけです。接続するには、次のどちらかを AI のアプリに登録します。"));

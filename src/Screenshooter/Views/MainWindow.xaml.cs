@@ -53,8 +53,6 @@ public partial class MainWindow : Window
         SelectArea = (mode, delay) => CaptureOverlay.RunAsync(mode, delay, delay == 0 ? CursorToInclude() : null);
         _loading = true;
         InitializeComponent();
-        EvidenceBox.ItemsSource = ExportDialog.EvidenceChoices;
-        EvidenceBox.SelectedIndex = (int)settings.Evidence;
         _loading = false;
 
         ProjectList.ItemsSource = _projects;
@@ -316,7 +314,6 @@ public partial class MainWindow : Window
     internal void FinishExport(Project p, ExportDialog d, string folder)
     {
         d.Remember(_settings);
-        EvidenceBox.SelectedIndex = (int)_settings.Evidence;
         SaveSettings();
         ReloadEntries(p);
         SelectCurrentEntry();
@@ -762,8 +759,8 @@ public partial class MainWindow : Window
         Add(1, _settings.RegionHotkey, CaptureMode.Region);
         Add(2, _settings.WindowHotkey, CaptureMode.Window);
 
-        RegionButton.ToolTip = $"範囲を選んでキャプチャ ({_settings.RegionHotkey})";
-        WindowButton.ToolTip = $"ウィンドウを選んでキャプチャ ({_settings.WindowHotkey})";
+        RegionButton.ToolTip = $"矩形キャプチャ ({_settings.RegionHotkey})　範囲を選んで撮る";
+        WindowButton.ToolTip = $"ウィンドウキャプチャ ({_settings.WindowHotkey})　ウィンドウを選んで撮る";
         EmptyHint.Text = $"{_settings.RegionHotkey} で矩形、{_settings.WindowHotkey} でウィンドウをキャプチャします。\n左の一覧から、以前の画像も開けます。";
 
         bool usesPrintScreen = _settings.RegionHotkey.Contains("PrintScreen") || _settings.WindowHotkey.Contains("PrintScreen");
@@ -795,6 +792,7 @@ public partial class MainWindow : Window
             _settings.RegionHotkey = d.RegionHotkey;
             _settings.WindowHotkey = d.WindowHotkey;
             _settings.IncludeCursor = d.IncludeCursor;
+            _settings.Evidence = d.Evidence;
             _settings.CloseToTray = d.CloseToTray;
             _settings.AllowAgents = d.AllowAgents;
             _settings.AllowAgentImages = d.AllowAgentImages;
@@ -945,13 +943,6 @@ public partial class MainWindow : Window
     {
         if (_loading || _current is not { } s || GrayBox.SelectedIndex < 0) return;
         s.Edit(() => s.Doc.Gray = (GrayMode)GrayBox.SelectedIndex);
-    }
-
-    private void Evidence_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading || EvidenceBox.SelectedIndex < 0) return;
-        _settings.Evidence = (EvidencePosition)EvidenceBox.SelectedIndex;
-        SaveSettings();
     }
 
     private void Tool_Checked(object sender, RoutedEventArgs e)

@@ -29,8 +29,10 @@ public sealed class AppSettings
     /// <summary>スライドショーと GIF で、1枚を表示する秒数。</summary>
     public double ExportSeconds { get; set; } = 2;
     public bool OpenAfterExport { get; set; } = true;
-    /// <summary>コピー、保存、プロジェクトの出力で、日時とユーザー名の帯を付ける。</summary>
+    /// <summary>コピーと画像の保存で、日時とユーザー名の帯を付ける。</summary>
     public EvidencePosition Evidence { get; set; }
+    /// <summary>プロジェクトの出力で前回選んだ、帯の位置。null は、まだ選んでいないか、Evidence と共通だった版の設定。</summary>
+    public EvidencePosition? ExportEvidence { get; set; }
     /// <summary>インターバル撮影で、前回選んだ内容。</summary>
     public Capture.CaptureMode IntervalMode { get; set; }
     public int IntervalSeconds { get; set; } = 3;

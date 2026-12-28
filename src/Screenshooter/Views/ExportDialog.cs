@@ -106,7 +106,7 @@ public sealed class ExportDialog : DialogBase
         UpdateTime();
         Body.Children.Add(time);
 
-        Evidence = settings.Evidence;
+        Evidence = settings.ExportEvidence ?? settings.Evidence;
         Body.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0),
@@ -197,7 +197,7 @@ public sealed class ExportDialog : DialogBase
         settings.ExportGif = Gif;
         settings.ExportSeconds = Seconds;
         settings.OpenAfterExport = OpenAfter;
-        settings.Evidence = Evidence;
+        settings.ExportEvidence = Evidence;
         settings.LastProjectExportFolder = Folder;
     }
 

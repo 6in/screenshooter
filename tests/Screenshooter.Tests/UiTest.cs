@@ -159,15 +159,29 @@ internal static class UiTest
                 Console.WriteLine("     実際のクリップボード: OK");
             }
             else Console.WriteLine("     実際のクリップボード: 省略");
-            // 撮影情報: 選んだ位置に帯が付き、知らせにも出る
-            var evidence = (ComboBox)w.FindName("EvidenceBox");
+            // アイコンだけのボタンには、必ずヒントと読み上げの名前がある
+            foreach (var b in Descendants<ButtonBase>((DependencyObject)w.Content).Where(b => b.IsVisible && !Descendants<TextBlock>(b).Any(t => t.Text.Any(c => c < 0xE000 && !char.IsWhiteSpace(c)))).Where(b => b is RadioButton or Button { Content: System.Windows.Shapes.Path or TextBlock }))
+                Check(b.ToolTip is string { Length: > 0 }, "ヒントのないボタンがある: " + b.Name);
+            foreach (var name in new[] { "矩形キャプチャ", "ウィンドウキャプチャ", "タイマー", "画像を複製", "コピー", "貼り付け", "画像として保存", "トリミング解除", "サイズ変更…", "最前面へ", "最背面へ", "図形を複製", "削除" })
+                Check(Descendants<Button>(w).Count(b => System.Windows.Automation.AutomationProperties.GetName(b) == name && b.ToolTip is string) == 1, "名前かヒントがない: " + name);
+            // 撮影情報: 設定画面で選んだ位置に帯が付き、知らせにも出る
+            void SetEvidence(EvidencePosition value)
+            {
+                w.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+                {
+                    var d = Application.Current.Windows.OfType<SettingsDialog>().Single();
+                    d.Evidence = value;
+                    Descendants<Button>(d).Single(b => b.IsDefault).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                });
+                Descendants<Button>(w).Single(b => b.ToolTip is "設定").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            }
             w.WriteClipboard = image => { copiedImage = image; return Task.CompletedTask; };
-            evidence.SelectedIndex = (int)EvidencePosition.Footer;
+            SetEvidence(EvidencePosition.Footer);
             copyButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Check(copiedImage!.PixelWidth == copied.Doc.FinalWidth && copiedImage.PixelHeight > copied.Doc.FinalHeight && ToastText().Contains("撮影情報付き"), "コピーに撮影情報が付かない");
             Check(AppSettings.Load().Evidence == EvidencePosition.Footer, "撮影情報の選択が保存されない");
             Shot(w, "evidence");
-            evidence.SelectedIndex = 0;
+            SetEvidence(EvidencePosition.None);
             copyButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Check(copiedImage.PixelHeight == copied.Doc.FinalHeight && !ToastText().Contains("撮影情報"), "なしにしても帯が付く");
             Settings(w);
@@ -320,17 +334,21 @@ internal static class UiTest
         Check(Ids() == newest && project.Data.OutputExcluded.Single() == d.Items[1].Entry.Id && settings is { ExportGif: true } && settings.LastProjectExportFolder == target, "出力の選択が残らない");
         var again = Open();
         Check(!again.Items[1].Included && again.Items[0].Included && again.Gif, "前回の選択で開かない");
-        // 撮影情報を選ぶと、出力した画像に付き、編集画面の選択にも残る
+        // 撮影情報を選ぶと、出力した画像に付き、次の出力でも選ばれている。コピーと保存の設定は変えない
         again.Evidence = EvidencePosition.Header;
         run = again.RunAsync();
         WaitFor(() => run.IsCompleted, 10000);
         Check(ImageFiles.Load(Directory.GetFiles(Path.Combine(again.Result!, "images")).Single()).PixelHeight > expected.PixelHeight, "出力に撮影情報が付かない");
         w.FinishExport(project, again, again.Result!);
-        Check(((ComboBox)w.FindName("EvidenceBox")).SelectedIndex == (int)EvidencePosition.Header, "撮影情報の選択が編集画面に残らない");
+        Check(settings is { Evidence: EvidencePosition.None, ExportEvidence: EvidencePosition.Header }, "出力での選択が、コピーと保存にも及んだ");
         again = Open();
         Check(again.Evidence == EvidencePosition.Header, "撮影情報の選択を引き継がない");
         Shot(again, "export-evidence");
         again.Evidence = EvidencePosition.None;
+        // 共通の設定だった版から上げたときは、その選択を引き継ぐ
+        var old = new ExportDialog(w, project, [], new AppSettings { Evidence = EvidencePosition.Footer }, w.RenderEntry);
+        Check(old.Evidence == EvidencePosition.Footer, "以前の版の選択を引き継がない");
+        old.Close();
         // 出力できない理由は、その画面に出る
         File.WriteAllText(Path.Combine(Program._temp, "file"), "");
         again.Folder = Path.Combine(Program._temp, "file", "x");
