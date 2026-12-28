@@ -205,6 +205,7 @@ public sealed class EditorSession : INotifyPropertyChanged
         if (_selected is not { } s || InGesture) return;
         var copy = s.Clone(true);
         copy.Offset(16, 16);
+        copy.ByAi = null; // 複製は利用者が作った図形として扱う
         if (copy.Kind == ShapeKind.Step) copy.Number = Doc.NextStepNumber();
         AddShape(copy);
     }

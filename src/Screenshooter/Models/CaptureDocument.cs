@@ -55,6 +55,9 @@ public sealed class ShapeItem
     /// <summary>カーソルの大きさ（ピクセル）。Windows の標準は 32。</summary>
     public double CursorSize { get; set; }
 
+    /// <summary>AI が描いた図形なら true。AI が後から変更できるのは、この図形だけ。</summary>
+    public bool? ByAi { get; set; }
+
     [JsonIgnore]
     public Rect Box => new(new Point(X1, Y1), new Point(X2, Y2));
 
@@ -121,7 +124,12 @@ public sealed class CaptureDocument
     public string Title { get; set; } = "";
     /// <summary>画像の説明。プロジェクトの出力で、画像と一緒に載せる。</summary>
     public string? Description { get; set; }
+    /// <summary>撮影か複製をした日時。</summary>
     public DateTime CreatedAt { get; set; } = DateTime.Now;
+    /// <summary>撮影か複製をした人の Windows のユーザー名。記録する前の版で作った画像では null。</summary>
+    public string? Author { get; set; }
+    /// <summary>複製して作った画像なら true。</summary>
+    public bool? Duplicated { get; set; }
     public int ImageWidth { get; set; }
     public int ImageHeight { get; set; }
 

@@ -1,6 +1,6 @@
 # 引き継ぎ書（AI 向け）
 
-このリポジトリの作業を引き継ぐ AI エージェントのための文書。2026-12-28、v0.1.3 公開直後の状態を記す。
+このリポジトリの作業を引き継ぐ AI エージェントのための文書。2026-12-28、v0.1.3 の公開後に MCP 対応の最初の版を加えた状態を記す。
 
 - 何を作るか（仕様）は [spec.md](spec.md)、使い方は [guide.md](guide.md) と [README](../README.md) にある。ここには、それらやコードを読んだだけでは分かりにくいこと（設計の理由、落とし穴、未確認の点、進め方）を書く。
 - この文書とコードが食い違っていたら、コードを正とし、この文書を直す。
@@ -8,7 +8,9 @@
 ## 1. 現在の状態
 
 - Windows 用のキャプチャ＋注釈アプリ。C# / .NET 10 / WPF（トレイアイコンと色選択だけ WinForms）。外部パッケージは使っていない。
-- 最新の公開版は [v0.1.3](https://github.com/6in/screenshooter/releases/tag/v0.1.3)。仕様書の機能はすべて実装済みで、着手中の作業や、依頼されて残っている作業はない。
+- 最新の公開版は [v0.1.3](https://github.com/6in/screenshooter/releases/tag/v0.1.3)。仕様書の機能はすべて実装済み。
+- **AI エージェントとの連携（MCP）は、v0.1.3 には入っていない。** 次の版で初めて公開される。最初の版は小さく作り、使ってみてから広げる方針。AI からの画面の撮影は利用者が関心を示しているが、「撮る範囲は毎回利用者が選ぶ」か「許可したウィンドウだけ AI が撮れる」かなどを相談してから決める。並べ替え、出力、モザイクの追加も未定。
+- **撮影情報の帯（日時とユーザー名）も、v0.1.3 には入っていない。** v0.1.3 までに作った画像には撮影者の記録がなく、複製かどうかも分からない。推測で補わず、「作成日時」「出力者」と表示する。
 - テストは手元と GitHub Actions の両方で成功している。
 
 ## 2. 作業を始める
@@ -50,7 +52,11 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 | `Services/ColorEmoji.cs` | テキストの絵文字をカラーで描く |
 | `Services/ProjectStore.cs`, `ExportService.cs` | フォルダの読み書き / 画像出力とクリップボード |
 | `Services/ProjectExporter.cs`, `Slideshow.cs`, `AnimatedGif.cs` | プロジェクトの出力。HTML と Markdown / スライドショー / GIF |
+| `Services/EvidenceBand.cs` | 撮影情報の帯。コピー、保存、プロジェクトの出力の直前に付ける |
 | `Views/ExportDialog.cs`, `ListReorder.cs` | 出力画面 / 一覧の並べ替え |
+| `Agent/McpServer.cs`, `AgentToolList.cs` | MCP のやり取り / AI に見せる道具の説明 |
+| `Agent/AgentPipe.cs` | `--mcp` のプロセスと起動中のアプリをつなぐ名前付きパイプ |
+| `Agent/AgentTools.cs`, `Views/MainWindow.Agent.cs` | AI の操作の検査・座標の変換・実行 / 画面側の受け口 |
 | `Views/MainWindow.xaml(.cs)`, `Dialogs.cs`, `ColorButton.cs` | 画面 |
 | `tests/Screenshooter.Tests/` | 自作のコンソールテスト。`UiTest.cs` は本物の画面部品を操作する |
 | `installer/`, `.github/workflows/release.yml` | Inno Setup とリリースの自動化 |
@@ -66,6 +72,8 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 6. **Undo は文書全体の JSON を戻す。** 戻すと `Doc` と `ShapeItem` は別のインスタンスになるため、参照を持ち続けず `Id` で探す。画像のような大きいデータは JSON に入れず、ファイル名だけを持つ。
 7. **フックは必要なときだけ。** Win キーを含むホットキーを設定したときと、設定画面のホットキー欄を選んでいる間だけ有効にする。入力は記録しない。
 8. **ファイルは `AtomicFile` で書く。** 途中で落ちても元のファイルを壊さないため。
+
+9. **AI に渡すものは `AgentTools` だけで決める。** 元画像、ファイルの場所、公開していないプロジェクトの情報を返さない。例外の文にはパスが入るので、そのまま返さない。変更できる図形は `ShapeItem.ByAi` が true のものだけ。`--mcp` のプロセスはファイルに触れず、設定と公開の確認は必ずアプリ側で行う。
 
 ### 保存形式を変えるとき
 
@@ -91,19 +99,23 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 - **pack URI には `/Screenshooter;component/` を付ける。** 省くとテストから読めない。
 - **`installer/Screenshooter.iss` は BOM 付き UTF-8。** BOM がないと日本語が化ける。`AppId` は変えない（変えると別のアプリとして入り、上書きできなくなる）。
 - **csproj の XML コメントに `--` を書かない。** ビルドエラーになる。
+- **MCP は 2026-07-28 版で `initialize` がなくなった。** 要求ごとに `_meta` で版を示す方式になり、`server/discover` が必須になった。古いクライアントも多いので、`McpServer` は両方に答える。
+- **`--mcp` の標準出力には、MCP の返事以外を書かない。** 1行でも混ざると通信が壊れる。
+- **`--mcp` のプロセスは、AI のアプリが動いている間ずっと残り、exe をロックする。** `Screenshooter-Running` の目印は付けず、代わりにインストーラーが `Screenshooter-Mcp-Exit` の合図を送って終わらせる。開発中に exe を置き換えられないときも、これを疑う。
+- **PowerShell は、引用符のない `--` を取り除くことがある。** 設定画面でコピーする `claude mcp add` のコマンドでは `"--"` と書いている。
 
 ## 6. テスト
 
-`Program.cs` が順に実行し、失敗があれば終了コード 1 を返す。追加は `Test("名前", メソッド)` を1行足す。プロジェクトの出力は `ExportTests.cs` にある。
+`Program.cs` が順に実行し、失敗があれば終了コード 1 を返す。追加は `Test("名前", メソッド)` を1行足す。プロジェクトの出力は `ExportTests.cs`、AI の操作は `AgentTests.cs`、撮影情報の帯は `EvidenceTests.cs` にある。
 
 `--part core`（画面を使わない）と `--part screen`（画面やキー入力を使う）に分けて、同時に実行することもできる。画面を使うテストには `Test` の3番目の引数に `true` を渡す。
 
 - **UI テストで `new App()` を使わない。** 本物の起動処理が走り、利用者の保存先に触れる。`new Application { ... }` を使う。
 - **手元で実行すると、画面の左上に小さな窓が一瞬出て、`Win+Shift+S` のキー入力が実際に送られる。** 実行中はキーボードに触らない。
 - 本物のクリップボードを使う確認は、利用者の内容を消さないよう GitHub Actions 上だけで行う。
-- 差し替え口: `MainWindow` の `SelectArea`、`ReadCursor`、`ReadClipboard`、`WriteClipboard`。マウス操作は `EditorCanvas` の `PointerDown` / `PointerMove` / `PointerUp` を直接呼ぶ。
+- 差し替え口: `MainWindow` の `SelectArea`、`ReadCursor`、`ReadClipboard`、`WriteClipboard`、`ProjectStore.CurrentUser`（撮影者の名前。公開する画像に本物のユーザー名を載せないよう、撮り直しでは `sample` にする）。マウス操作は `EditorCanvas` の `PointerDown` / `PointerMove` / `PointerUp` を直接呼ぶ。
 - 環境変数 `SCREENSHOOTER_UI_SHOT` にフォルダを指定すると、画面の画像が残る。**見た目を変えたら、必ず画像を開いて確かめる。** テストが通っても、アイコンの欠けや粗さは見つからない。
-- README の画像は `--readme-shot`、使い方ガイドの画像は `--guide-shots`（`GuideShot.cs`）で撮り直す（出力した HTML の画面には Edge を使う）。画面の見た目を変えたら、両方とも撮り直す。タイマーの画像だけは、メニューと枠を絵で再現している。写っているのは架空のデータだけで、実際の画面やキャプチャは載せない。
+- README の画像は `--readme-shot`、使い方ガイドの画像は `--guide-shots`（`GuideShot.cs`）で撮り直す（出力した HTML の画面には Edge を使う）。画面の見た目を変えたら、両方とも撮り直す（同じホットキーを使うので、同時に実行すると警告が写り込む）。タイマーの画像だけは、メニューと枠を絵で再現している。写っているのは架空のデータだけで、実際の画面やキャプチャは載せない。
 
 ## 7. リリース
 
@@ -127,6 +139,8 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 - 実際のマウスでの一覧の並べ替え（テストは `ListReorder` を直接呼んでいる）
 - 出力した HTML の印刷
 - ランタイムがない PC での、インストーラーの案内
+- Claude Code などの実際の AI のアプリからの接続と、コピーしたコマンドでの登録。確かめたのは、手書きのクライアントから本物の `--mcp` への接続まで。AI が画像から読み取った位置は、部品が少ない架空の画面でずれが1ピクセル未満、利用者の実際のキャプチャ1枚でも枠と矢印がやり直しなしで合った。細かい部品が密集した画面では未確認
+- `--mcp` のプロセスが残っている状態での、インストーラーによる更新
 
 既知の制限:
 
@@ -143,6 +157,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 - 1プロジェクト = 1フォルダ、その直下に画像フォルダを置く2階層。タブを閉じてもフォルダは残す。
 - 画像の外側をクリックしたら、選択ツールに戻る。
 - タイマーは、先に範囲を選び、その数秒後に撮影する（逆の順番で作り、変更した）。
+- 撮影情報の帯は、プロジェクトの出力だけでなく、コピーと保存でも付けられる。名前は撮影・複製した人、複製した画像の日時は複製の日時だけ。
 - ライセンスは MIT。
 - スクロールキャプチャ、録画、クラウド共有、OCR は対象外。
 

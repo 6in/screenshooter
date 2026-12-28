@@ -257,13 +257,30 @@ public sealed class SettingsDialog : DialogBase
 {
     private readonly TextBox _root;
     private readonly HotkeyBox _region, _window;
-    private readonly CheckBox _cursor, _tray;
+    private readonly CheckBox _cursor, _tray, _agents;
 
     public string RootFolder => _root.Text.Trim();
     public string RegionHotkey => _region.Text;
     public string WindowHotkey => _window.Text;
     public bool IncludeCursor => _cursor.IsChecked == true;
     public bool CloseToTray => _tray.IsChecked == true;
+    public bool AllowAgents => _agents.IsChecked == true;
+
+    /// <summary>クリップボードへ文字を書く処理。テストで差し替える。</summary>
+    internal Action<string> WriteText { get; set; } = text => Clipboard.SetDataObject(text, true);
+
+    private static string ExePath => Environment.ProcessPath ?? "Screenshooter.exe";
+
+    /// <summary>「--」は、PowerShell に取り除かれないよう引用符で囲む。</summary>
+    internal static string ClaudeCodeCommand(string exe) => $"claude mcp add --scope user screenshooter \"--\" \"{exe}\" --mcp";
+
+    internal static string McpJson(string exe) => new System.Text.Json.Nodes.JsonObject
+    {
+        ["mcpServers"] = new System.Text.Json.Nodes.JsonObject
+        {
+            ["screenshooter"] = new System.Text.Json.Nodes.JsonObject { ["command"] = exe, ["args"] = new System.Text.Json.Nodes.JsonArray("--mcp") },
+        },
+    }.ToJsonString(new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
     public SettingsDialog(Window owner, AppSettings s) : base(owner, "設定", 540)
     {
@@ -272,6 +289,21 @@ public sealed class SettingsDialog : DialogBase
         _window = new HotkeyBox(s.WindowHotkey);
         _cursor = new CheckBox { Content = "マウスカーソルを画像に含める", IsChecked = s.IncludeCursor, Margin = new Thickness(0, 18, 0, 0) };
         _tray = new CheckBox { Content = "ウィンドウを閉じても、トレイに常駐してホットキーを使えるようにする", IsChecked = s.CloseToTray, Margin = new Thickness(0, 10, 0, 0) };
+
+        _agents = new CheckBox { Content = "AI エージェントからの操作を許可する（MCP）", IsChecked = s.AllowAgents, Margin = new Thickness(0, 18, 0, 0) };
+        var copied = Note("");
+        copied.Visibility = Visibility.Collapsed;
+        Button CopyButton(string text, Func<string> value, string done)
+        {
+            var b = new Button { Content = text, Margin = new Thickness(0, 8, 8, 0) };
+            b.Click += (_, _) =>
+            {
+                try { WriteText(value()); copied.Text = done; }
+                catch (System.Runtime.InteropServices.ExternalException) { copied.Text = "コピーできませんでした。ほかのアプリがクリップボードを使用中です。"; }
+                copied.Visibility = Visibility.Visible;
+            };
+            return b;
+        }
 
         var browse = new Button { Content = "参照…", Margin = new Thickness(8, 0, 0, 0) };
         browse.Click += (_, _) =>
@@ -296,6 +328,17 @@ public sealed class SettingsDialog : DialogBase
         Body.Children.Add(_cursor);
         Body.Children.Add(Note("キャプチャを始めた瞬間（タイマーでは撮影の瞬間）のカーソルを、見やすい絵で描き込みます。画像の一部になるので、後から消したり動かしたりはできません。"));
         Body.Children.Add(_tray);
+        Body.Children.Add(_agents);
+        Body.Children.Add(Note("AI が使えるのは、プロジェクトの「…」で「AI に公開」を選んだプロジェクトだけです。接続するには、次のどちらかを AI のアプリに登録します。"));
+        Body.Children.Add(new WrapPanel
+        {
+            Children =
+            {
+                CopyButton("Claude Code のコマンドをコピー", () => ClaudeCodeCommand(ExePath), "コピーしました。ターミナルに貼り付けて実行してください。"),
+                CopyButton("設定（JSON）をコピー", () => McpJson(ExePath), "コピーしました。AI のアプリの MCP 設定に貼り付けてください。"),
+            },
+        });
+        Body.Children.Add(copied);
     }
 
     protected override bool Accept()

@@ -25,7 +25,7 @@ dotnet run --project tests/Screenshooter.Tests -- --readme-shot docs/images/edit
 dotnet run --project tests/Screenshooter.Tests -- --guide-shots docs/images/guide         # 使い方ガイドの画像を撮り直す
 ```
 
-`--tray` を付けて起動すると、編集画面を開かずトレイに常駐します。
+`--tray` を付けて起動すると、編集画面を開かずトレイに常駐します。`--mcp` は、AI エージェントが標準入出力でつなぐときに使います。
 
 ## キー操作
 
@@ -47,6 +47,10 @@ dotnet run --project tests/Screenshooter.Tests -- --guide-shots docs/images/guid
 矢印は、選択すると中央に出る丸いハンドルをドラッグして曲げられます。まっすぐに近づけると直線に戻ります。
 
 「プロジェクトを出力…」で、プロジェクトの画像をまとめて書き出し、手順書（HTML / Markdown）、スライドショー、アニメ GIF を作れます。画像ごとに説明文を付け、順番も変えられます（[操作の手順](docs/guide.md#手順書やアニメ-gif-を作る)）。
+
+テストのエビデンス用に、撮影した日時とユーザー名の帯を、コピーや保存、出力をする画像の上か下に付けられます（[撮影情報を付ける](docs/guide.md#撮影情報を付ける)）。
+
+Claude Code などの AI エージェントに、画像を見て説明や矢印を書き込んでもらうこともできます（MCP）。初期状態はオフで、公開したプロジェクトだけが対象です（[つなぎ方](docs/guide.md#ai-に書き込んでもらう)）。
 
 キャプチャのキーは設定で変更できます。`Ctrl+Alt+S` のほか、Windows が使っている `Win+Shift+S` も選べます。
 Win キーを含む組み合わせを選んだときだけ、キー入力を監視して判定します（記録や送信はしません）。管理者権限で動くアプリが前面にある間は効きません。

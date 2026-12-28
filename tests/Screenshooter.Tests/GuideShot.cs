@@ -22,6 +22,7 @@ internal static class GuideShot
         _folder = folder;
         Directory.CreateDirectory(folder);
         Environment.SetEnvironmentVariable("SCREENSHOOTER_SETTINGS_DIR", Path.Combine(temp, "settings"));
+        ProjectStore.CurrentUser = () => "sample";
         var root = Path.Combine(temp, "data");
         var store = new ProjectStore(root);
         store.LoadProjects();
@@ -79,13 +80,17 @@ internal static class GuideShot
             d.Shapes.Add(new() { Kind = ShapeKind.Step, X1 = 326, Y1 = 418, Number = 3, FontSize = 26 });
             d.Shapes.Add(new() { Kind = ShapeKind.Cursor, X1 = 470, Y1 = 422, Cursor = CursorShape.Hand, CursorSize = 60 });
         });
+        var forAi = store.CreateProject("注文の確認手順");
+        ReadmeShot.Add(store, forAi, "注文一覧", order, _ => { });
+        store.SaveProject(forAi);
         steps.Data.ActiveTab = steps.Data.OpenTabs[1];
         store.SaveProject(steps);
         project.Data.ActiveTab = project.Data.OpenTabs[0];
         store.SaveProject(project);
 
         _ = new Application { ThemeMode = ThemeMode.Light, ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        var w = new MainWindow(new AppSettings { RootFolder = root, LastProject = project.Name, RegionHotkey = "Ctrl+Alt+Shift+F23", WindowHotkey = "Ctrl+Alt+Shift+F24" })
+        var options = new AppSettings { RootFolder = root, LastProject = project.Name, RegionHotkey = "Ctrl+Alt+Shift+F23", WindowHotkey = "Ctrl+Alt+Shift+F24" };
+        var w = new MainWindow(options)
         {
             Width = 1240, Height = 760, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false,
         };
@@ -172,6 +177,29 @@ internal static class GuideShot
             ((ComboBox)w.FindName("OrderBox")).SelectedIndex = 1;
             UiTest.WaitFor(() => ((Border)w.FindName("Toast")).Opacity == 0, 4000);
             SavePart(w, (FrameworkElement)w.Content, "description");
+
+            // AI の操作: 本物の処理を通して書き込む
+            options.AllowAgents = true;
+            var target = projects.Items.Cast<Project>().Single(x => x.Name == forAi.Name);
+            target.OpenToAi = true;
+            projects.SelectedItem = target;
+            UiTest.Pump();
+            var image = view.Session!.Entry.Id;
+            System.Text.Json.Nodes.JsonObject Ai(string tool, string more = "") => Program.Info(w.CallAgentTool(tool,
+                System.Text.Json.Nodes.JsonNode.Parse($"{{\"project\":\"{target.Name}\",\"image\":\"{image}\"{more}}}")!.AsObject()));
+            Ai("set_image_text", ",\"title\":\"注文の内容を確かめる\",\"description\":\"注文番号と数量が合っているかを確かめ、保存を押します。\"");
+            Ai("add_shapes", $$"""
+                ,"view":"{{Ai("get_image")["view"]}}","shapes":[
+                  {"type":"rectangle","x":366,"y":124,"width":508,"height":68,"strokeWidth":5},
+                  {"type":"rectangle","x":366,"y":284,"width":508,"height":68,"strokeWidth":5},
+                  {"type":"step","x":236,"y":158,"size":26},
+                  {"type":"step","x":236,"y":318,"size":26},
+                  {"type":"arrow","x1":690,"y1":480,"x2":530,"y2":424,"strokeWidth":7},
+                  {"type":"text","x":640,"y":488,"text":"合っていたら保存","size":28}]
+                """);
+            UiTest.WaitFor(() => false, 400);
+            UiTest.WaitFor(() => ((Border)w.FindName("Toast")).Opacity == 0, 4000); // お知らせが説明の欄に重なるため
+            SavePart(w, (FrameworkElement)w.Content, "ai");
         }
         finally
         {
@@ -191,6 +219,10 @@ internal static class GuideShot
             d.Gray = m;
             d.Shapes.Add(new() { Kind = ShapeKind.Rectangle, X1 = 360, Y1 = 378, X2 = 540, Y2 = 456, StrokeWidth = 7 });
         }))));
+
+        // 撮影情報の帯
+        var evidence = new CaptureEntry(project, "x", "", new DateTime(2026, 12, 28, 15, 30, 12)) { Author = "sample" };
+        Write(EvidenceBand.Add(customer, evidence, EvidencePosition.Footer), "evidence");
 
         SaveCapture();
     }

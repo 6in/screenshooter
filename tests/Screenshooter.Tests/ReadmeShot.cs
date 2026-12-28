@@ -15,6 +15,7 @@ internal static class ReadmeShot
     public static void Save(string path, string temp)
     {
         Environment.SetEnvironmentVariable("SCREENSHOOTER_SETTINGS_DIR", Path.Combine(temp, "settings"));
+        ProjectStore.CurrentUser = () => "sample";
         var root = Path.Combine(temp, "data");
         var store = new ProjectStore(root);
         store.LoadProjects(); // 「未分類」を作る

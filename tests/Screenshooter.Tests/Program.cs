@@ -58,6 +58,13 @@ internal static partial class Program
             Test("画像の説明と並び順", DescriptionAndOrder);
             Test("プロジェクトの出力", ExportProject);
             Test("アニメ GIF", Gif);
+            Test("撮影情報の帯", Evidence);
+            Test("AI に見せるのは公開したプロジェクトだけ", AgentAccess);
+            Test("AI に隠した部分を渡さず、利用者の図形も変えさせない", AgentHidesRedacted);
+            Test("AI が指定した位置に図形が描かれる", AgentCoordinates);
+            Test("AI が書く名前と説明", AgentText);
+            Test("MCP のやり取り（新旧の版）", McpProtocol);
+            Test("AI のプロセスとアプリの接続", AgentPipeConnection);
             Test("編集画面の操作と表示", UiTest.Run, true);
         }
         finally { Directory.Delete(_temp, true); }

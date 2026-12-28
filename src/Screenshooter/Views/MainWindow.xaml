@@ -119,15 +119,26 @@
                                     ToolTip="プロジェクトの操作" AutomationProperties.Name="{Binding Name, StringFormat={}{0} の操作}">
                                 <TextBlock Style="{StaticResource Glyph}" Text="&#xE712;" Foreground="#5B6472"/>
                             </Button>
+                            <TextBlock DockPanel.Dock="Right" Text="&#xE99A;" Foreground="#1F5FBF" Margin="6,0,0,0" ToolTip="AI に公開中" AutomationProperties.Name="AI に公開中">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Glyph}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding OpenToAi}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <TextBlock Style="{StaticResource Glyph}" Text="&#xE8B7;" Foreground="#5B6472"/>
                             <TextBlock Text="{Binding Name}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
                         </DockPanel>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
                 <ListBox.ContextMenu>
-                    <ContextMenu Closed="ProjectMenu_Closed">
+                    <ContextMenu Opened="ProjectMenu_Opened" Closed="ProjectMenu_Closed">
                         <MenuItem Header="名前を変更…" Click="RenameProject_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE8AC;"/></MenuItem.Icon></MenuItem>
                         <MenuItem Header="プロジェクトを出力…" Click="ExportProject_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xEDE1;"/></MenuItem.Icon></MenuItem>
+                        <MenuItem x:Name="AgentMenu" Header="AI に公開" IsCheckable="True" Click="AgentProject_Click"/>
                         <MenuItem Header="フォルダを開く" Click="OpenProjectFolder_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE838;"/></MenuItem.Icon></MenuItem>
                         <Separator/>
                         <MenuItem Header="ごみ箱へ移動…" Click="DeleteProject_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE74D;"/></MenuItem.Icon></MenuItem>
@@ -289,6 +300,11 @@
                                 <ComboBoxItem Content="画像だけ"/>
                                 <ComboBoxItem Content="図形も含む"/>
                             </ComboBox></StackPanel>
+                            <StackPanel Orientation="Horizontal" ToolTip="コピー、保存、出力をする画像の外側に、日時とユーザー名を付けます">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE8EC;" Margin="16,0,6,0"/>
+                                <TextBlock Style="{StaticResource PropLabel}" Text="撮影情報"/>
+                                <ComboBox x:Name="EvidenceBox" Width="150" SelectionChanged="Evidence_Changed" Focusable="False" AutomationProperties.Name="撮影情報"/>
+                            </StackPanel>
                         </WrapPanel>
                         <!-- 図形の設定 -->
                         <WrapPanel DockPanel.Dock="Top" Margin="12,2,8,7" MinHeight="36">

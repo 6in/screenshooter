@@ -1,6 +1,5 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Windows;
+using Screenshooter.Agent;
 using Screenshooter.Models;
 using Screenshooter.Views;
 
@@ -17,8 +16,16 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // AI エージェントから起動されたとき: 画面は出さず、起動中のアプリへの中継だけをする
+        if (e.Args.Contains("--mcp"))
+        {
+            Task.Run(AgentPipe.RunBridgeAsync).Wait();
+            Shutdown();
+            return;
+        }
+
         // 二重起動したら、起動済みの画面を表示して終わる
-        var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AppSettings.SettingsFolder.ToLowerInvariant())))[..16];
+        var id = AppSettings.InstanceId;
         _mutex = new Mutex(true, $"Screenshooter-{id}", out bool first);
         _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, $"Screenshooter-Show-{id}");
         if (!first)
@@ -40,6 +47,7 @@ public partial class App : Application
         _main = new MainWindow(AppSettings.Load());
         MainWindow = _main;
         if (!e.Args.Contains("--tray")) _main.Show();
+        _main.UpdateAgentPipe();
 
         ThreadPool.RegisterWaitForSingleObject(_showSignal, (_, _) => Dispatcher.BeginInvoke(() => _main.ShowToFront()), null, -1, false);
     }

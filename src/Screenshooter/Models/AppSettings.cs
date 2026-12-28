@@ -1,7 +1,12 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Screenshooter.Services;
 
 namespace Screenshooter.Models;
+
+/// <summary>出力する画像に付ける、撮影情報の帯の位置。</summary>
+public enum EvidencePosition { None, Header, Footer }
 
 public sealed class AppSettings
 {
@@ -24,6 +29,10 @@ public sealed class AppSettings
     /// <summary>スライドショーと GIF で、1枚を表示する秒数。</summary>
     public double ExportSeconds { get; set; } = 2;
     public bool OpenAfterExport { get; set; } = true;
+    /// <summary>コピー、保存、プロジェクトの出力で、日時とユーザー名の帯を付ける。</summary>
+    public EvidencePosition Evidence { get; set; }
+    /// <summary>AI エージェント（MCP）からの接続を受け付ける。</summary>
+    public bool AllowAgents { get; set; }
     /// <summary>次に描く図形の色や線幅。</summary>
     public ShapeItem Style { get; set; } = new();
 
@@ -35,6 +44,9 @@ public sealed class AppSettings
         Environment.GetEnvironmentVariable("SCREENSHOOTER_SETTINGS_DIR") is { Length: > 0 } dir
             ? dir
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Screenshooter");
+
+    /// <summary>同じ設定を使うアプリ同士を見分ける印。設定の置き場所ごとに違う。</summary>
+    public static string InstanceId => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(SettingsFolder.ToLowerInvariant())))[..16];
 
     private static string FilePath => Path.Combine(SettingsFolder, "settings.json");
 

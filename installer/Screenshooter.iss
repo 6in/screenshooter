@@ -52,6 +52,36 @@ Name: "{autostartup}\Screenshooter"; Filename: "{app}\Screenshooter.exe"; Parame
 Filename: "{app}\Screenshooter.exe"; Description: "Screenshooter を起動する"; Flags: nowait postinstall skipifsilent; Check: HasRuntime
 
 [Code]
+const
+  EVENT_MODIFY_STATE = 2;
+
+function OpenEvent(Access: DWORD; Inherit: BOOL; Name: String): THandle; external 'OpenEventW@kernel32.dll stdcall';
+function SetEvent(Handle: THandle): BOOL; external 'SetEvent@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): BOOL; external 'CloseHandle@kernel32.dll stdcall';
+
+// AI のアプリが起動した中継役 (Screenshooter.exe --mcp) が残っていると、ファイルを置き換えられないので終わらせる
+procedure StopMcp;
+var
+  Handle: THandle;
+begin
+  Handle := OpenEvent(EVENT_MODIFY_STATE, False, 'Screenshooter-Mcp-Exit');
+  if Handle = 0 then Exit;
+  SetEvent(Handle);
+  CloseHandle(Handle);
+  Sleep(1500);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopMcp;
+  Result := '';
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then StopMcp;
+end;
+
 function HasRuntime: Boolean;
 var
   Found: TFindRec;

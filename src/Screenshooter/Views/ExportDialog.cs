@@ -29,9 +29,13 @@ public sealed class ExportDialog : DialogBase
 
     private readonly CheckBox _html, _markdown, _slideshow, _gif, _open;
     private readonly ComboBox _seconds = new() { Width = 96 };
+    private readonly ComboBox _evidence = new() { Width = 150, ItemsSource = EvidenceChoices };
     private readonly TextBlock _count = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly ProgressBar _progress = new() { Height = 6, Margin = new Thickness(0, 14, 0, 0), Visibility = Visibility.Collapsed };
     private CancellationTokenSource? _running;
+
+    /// <summary>EvidencePosition の順。</summary>
+    internal static readonly string[] EvidenceChoices = ["なし", "ヘッダー（上）", "フッター（下）"];
 
     internal ObservableCollection<ExportItem> Items { get; }
     internal ListBox List { get; }
@@ -44,6 +48,7 @@ public sealed class ExportDialog : DialogBase
     public bool Slideshow { get => _slideshow.IsChecked == true; internal set => _slideshow.IsChecked = value; }
     public bool Gif { get => _gif.IsChecked == true; internal set => _gif.IsChecked = value; }
     public double Seconds => SecondChoices[Math.Max(0, _seconds.SelectedIndex)];
+    public EvidencePosition Evidence { get => (EvidencePosition)Math.Max(0, _evidence.SelectedIndex); internal set => _evidence.SelectedIndex = (int)value; }
     public bool OpenAfter => _open.IsChecked == true;
 
     /// <summary>出力したフォルダ。終わっていなければ null。</summary>
@@ -74,7 +79,7 @@ public sealed class ExportDialog : DialogBase
 
         List = new ListBox
         {
-            ItemsSource = Items, Height = Math.Clamp(SystemParameters.WorkArea.Height - 600, 120, 268), HorizontalContentAlignment = HorizontalAlignment.Stretch, ItemTemplate = ItemTemplate(),
+            ItemsSource = Items, Height = Math.Clamp(SystemParameters.WorkArea.Height - 650, 120, 268), HorizontalContentAlignment = HorizontalAlignment.Stretch, ItemTemplate = ItemTemplate(),
         };
         ScrollViewer.SetHorizontalScrollBarVisibility(List, ScrollBarVisibility.Disabled);
         List.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((_, _) => UpdateCount()));
@@ -100,6 +105,17 @@ public sealed class ExportDialog : DialogBase
         foreach (var c in new[] { _slideshow, _gif }) { c.Checked += (_, _) => UpdateTime(); c.Unchecked += (_, _) => UpdateTime(); }
         UpdateTime();
         Body.Children.Add(time);
+
+        Evidence = settings.Evidence;
+        Body.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0),
+            Children =
+            {
+                new TextBlock { Text = "撮影情報", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _evidence,
+                new TextBlock { Text = "日時とユーザー名を画像の外側に付ける", FontSize = 12, Foreground = System.Windows.Media.Brushes.DimGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) },
+            },
+        });
 
         _folder = new TextBox { Text = settings.LastProjectExportFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) };
         var browse = new Button { Content = "参照…", Margin = new Thickness(8, 0, 0, 0) };
@@ -147,12 +163,13 @@ public sealed class ExportDialog : DialogBase
         using var cancel = _running = new CancellationTokenSource();
         Body.IsEnabled = OkButton.IsEnabled = false;
         var request = new ExportRequest(_project.Name, Heading.Length > 0 ? Heading : _project.Name, entries, Folder, Html, Markdown, Slideshow, Gif, Seconds);
+        var evidence = Evidence;
         (_progress.Maximum, _progress.Value, _progress.Visibility) = (request.Steps, 0, Visibility.Visible);
         try
         {
             await Dispatcher.Yield(DispatcherPriority.Background); // 進み具合を表示してから始める
             Directory.CreateDirectory(Folder);
-            Result = await ProjectExporter.ExportAsync(request, _render, new Progress<int>(n => _progress.Value = n), cancel.Token);
+            Result = await ProjectExporter.ExportAsync(request, x => EvidenceBand.Add(_render(x), x, evidence), new Progress<int>(n => _progress.Value = n), cancel.Token);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) // 待たずに呼ばれるので、どの失敗もここで知らせる
@@ -180,6 +197,7 @@ public sealed class ExportDialog : DialogBase
         settings.ExportGif = Gif;
         settings.ExportSeconds = Seconds;
         settings.OpenAfterExport = OpenAfter;
+        settings.Evidence = Evidence;
         settings.LastProjectExportFolder = Folder;
     }
 

@@ -159,9 +159,21 @@ internal static class UiTest
                 Console.WriteLine("     実際のクリップボード: OK");
             }
             else Console.WriteLine("     実際のクリップボード: 省略");
+            // 撮影情報: 選んだ位置に帯が付き、知らせにも出る
+            var evidence = (ComboBox)w.FindName("EvidenceBox");
+            w.WriteClipboard = image => { copiedImage = image; return Task.CompletedTask; };
+            evidence.SelectedIndex = (int)EvidencePosition.Footer;
+            copyButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Check(copiedImage!.PixelWidth == copied.Doc.FinalWidth && copiedImage.PixelHeight > copied.Doc.FinalHeight && ToastText().Contains("撮影情報付き"), "コピーに撮影情報が付かない");
+            Check(AppSettings.Load().Evidence == EvidencePosition.Footer, "撮影情報の選択が保存されない");
+            Shot(w, "evidence");
+            evidence.SelectedIndex = 0;
+            copyButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Check(copiedImage.PixelHeight == copied.Doc.FinalHeight && !ToastText().Contains("撮影情報"), "なしにしても帯が付く");
             Settings(w);
             ProjectMenu(w, settings);
             ProjectOutput(w, settings, store);
+            Agent(w, settings, store);
             Timer(w, settings);
         }
         finally
@@ -303,10 +315,22 @@ internal static class UiTest
         var actual = ImageFiles.Load(Directory.GetFiles(Path.Combine(d.Result!, "images")).Single());
         byte[] Pixels(BitmapSource i) { var px = new byte[i.PixelWidth * i.PixelHeight * 4]; ImageProcessor.ToBgr32(i).CopyPixels(px, i.PixelWidth * 4, 0); return px; }
         Check(Pixels(expected).SequenceEqual(Pixels(actual)) && File.Exists(Path.Combine(d.Result!, "animation.gif")), "図形を反映した画像か GIF が出力されない");
+        Check(actual.PixelHeight == expected.PixelHeight, "選んでいないのに撮影情報が付いた");
         w.FinishExport(project, d, d.Result!);
         Check(Ids() == newest && project.Data.OutputExcluded.Single() == d.Items[1].Entry.Id && settings is { ExportGif: true } && settings.LastProjectExportFolder == target, "出力の選択が残らない");
         var again = Open();
         Check(!again.Items[1].Included && again.Items[0].Included && again.Gif, "前回の選択で開かない");
+        // 撮影情報を選ぶと、出力した画像に付き、編集画面の選択にも残る
+        again.Evidence = EvidencePosition.Header;
+        run = again.RunAsync();
+        WaitFor(() => run.IsCompleted, 10000);
+        Check(ImageFiles.Load(Directory.GetFiles(Path.Combine(again.Result!, "images")).Single()).PixelHeight > expected.PixelHeight, "出力に撮影情報が付かない");
+        w.FinishExport(project, again, again.Result!);
+        Check(((ComboBox)w.FindName("EvidenceBox")).SelectedIndex == (int)EvidencePosition.Header, "撮影情報の選択が編集画面に残らない");
+        again = Open();
+        Check(again.Evidence == EvidencePosition.Header, "撮影情報の選択を引き継がない");
+        Shot(again, "export-evidence");
+        again.Evidence = EvidencePosition.None;
         // 出力できない理由は、その画面に出る
         File.WriteAllText(Path.Combine(Program._temp, "file"), "");
         again.Folder = Path.Combine(Program._temp, "file", "x");
@@ -344,6 +368,69 @@ internal static class UiTest
         Check(Modal(true, out _) != true, "中止が成功扱いになる");
     }
 
+    /// <summary>AI の操作が、開いている画面にその場で反映され、利用者の表示を切り替えない。</summary>
+    private static void Agent(MainWindow w, AppSettings settings, ProjectStore store)
+    {
+        var projects = (ListBox)w.FindName("ProjectList");
+        var tabs = (ListBox)w.FindName("Tabs");
+        var box = (TextBox)w.FindName("DescriptionBox");
+        var view = (EditorView)w.FindName("Editor");
+        var project = (Project)projects.SelectedItem;
+        var other = projects.Items.Cast<Project>().First(p => p != project);
+        var entry = store.CreateCapture(other, Program.Noise(300, 200), "別の画面");
+
+        // 実際のアプリと同じ、名前付きパイプ越しに呼ぶ
+        System.Text.Json.Nodes.JsonObject Call(string tool, Project p, string image, string more = "")
+        {
+            var args = System.Text.Json.Nodes.JsonNode.Parse("{" + more + "}")!.AsObject();
+            args["project"] = p.Name;
+            args["image"] = image;
+            var task = Screenshooter.Agent.AgentPipe.SendAsync(tool, args);
+            WaitFor(() => task.IsCompleted, 8000);
+            return task.Result;
+        }
+        project.OpenToAi = true;
+        Check(!settings.AllowAgents && Program.IsError(Call("list_projects", project, "")), "初期状態で AI がつながる");
+        settings.AllowAgents = true;
+        w.UpdateAgentPipe();
+
+        var current = view.Session!;
+        int count = current.Doc.Shapes.Count, open = tabs.Items.Count;
+        var token = Program.Info(Call("get_image", project, current.Entry.Id))["view"];
+        var added = Call("add_shapes", project, current.Entry.Id, $"\"view\":\"{token}\",\"shapes\":[{{\"type\":\"rectangle\",\"x\":20,\"y\":20,\"width\":80,\"height\":40}},{{\"type\":\"text\",\"x\":30,\"y\":90,\"text\":\"AIの説明\"}}]");
+        Check(!Program.IsError(added) && view.Session == current && current.Doc.Shapes.Count == count + 2 && ((Button)w.FindName("UndoButton")).IsEnabled, "AI の図形が画面に出ない");
+        Check(((TextBlock)w.FindName("ToastText")).Text.Contains("図形を2個描きました"), "AI の操作を知らせない");
+        Program.Info(Call("set_image_text", project, current.Entry.Id, "\"title\":\"AIの名前\",\"description\":\"AIの説明\\n二行目\",\"overwrite\":true"));
+        Check(box.Text == "AIの説明\r\n二行目" && !box.CanUndo && w.Title.StartsWith("AIの名前"), "AI の説明が画面に出ない: " + box.Text);
+        Shot(w, "agent");
+        WaitFor(() => !current.Dirty, 3000);
+        Check(store.LoadDocument(current.Entry) is { Title: "AIの名前" } saved && saved.Shapes.Count == count + 2, "AI の変更が自動で保存されない");
+        current.Undo();
+        Check(current.Doc.Shapes.Count == count && current.Entry.Title == "AIの名前", "AI の図形を元に戻せない");
+
+        // 表示していないプロジェクト: 公開するまで使えず、書いても表示は変わらない
+        Check(Program.IsError(Call("get_image", other, entry.Id)), "公開していないプロジェクトが見える");
+        other.OpenToAi = true;
+        token = Program.Info(Call("get_image", other, entry.Id))["view"];
+        Program.Info(Call("add_shapes", other, entry.Id, $"\"view\":\"{token}\",\"shapes\":[{{\"type\":\"step\",\"x\":50,\"y\":60}}]"));
+        Program.Info(Call("set_image_text", other, entry.Id, "\"title\":\"裏で変更\""));
+        Check(projects.SelectedItem == project && view.Session == current && tabs.Items.Count == open, "AI の操作で表示が切り替わった");
+        projects.SelectedItem = other;
+        Pump();
+        Check(view.Session?.Entry.Id == entry.Id && view.Session.CanUndo && ((ListBox)w.FindName("EntryList")).Items.Cast<CaptureEntry>().Any(x => x.Title == "裏で変更"), "裏で書いた内容がタブに残らない");
+        view.Session!.Undo();
+        Check(view.Session.Doc.Shapes.Count == 0, "裏で描いた図形を元に戻せない");
+        Shot(w, "agent-projects");
+        projects.SelectedItem = project;
+        Pump();
+        w.SaveAll();
+        Check(store.LoadProjects().Count(p => p.OpenToAi) == 2, "公開の設定が保存されない");
+
+        settings.AllowAgents = false;
+        w.UpdateAgentPipe();
+        Check(Program.IsError(w.CallAgentTool("list_projects", [])) && Program.IsError(Call("list_projects", project, "")), "オフにしても使える");
+    }
+
     private static void Settings(MainWindow owner)
     {
         var d = new SettingsDialog(owner, new AppSettings()) { ShowActivated = false };
@@ -368,6 +455,16 @@ internal static class UiTest
         Check(!d.IncludeCursor, "カーソルが初期状態で含まれる");
         include.IsChecked = true;
         Check(d.IncludeCursor, "カーソルの設定を切り替えられない");
+        // AI の接続: 初期状態はオフで、登録用の文をコピーできる
+        Check(!d.AllowAgents, "AI の操作が初期状態で許可されている");
+        var texts = new List<string>();
+        d.WriteText = texts.Add;
+        foreach (var b in Descendants<Button>(d).Where(b => b.Content is string t && t.EndsWith("をコピー"))) b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump();
+        Check(texts.Count == 2 && texts[0].StartsWith("claude mcp add ") && texts[0].EndsWith(" --mcp"), "Claude Code のコマンドが違う");
+        var server = System.Text.Json.Nodes.JsonNode.Parse(texts[1])!["mcpServers"]!["screenshooter"]!;
+        Check((string)server["command"]! == Environment.ProcessPath && (string)server["args"]![0]! == "--mcp", "接続用の設定が違う");
+        Console.WriteLine($"     設定画面の高さ: {d.ActualHeight:0}");
         Shot(d, "settings");
         d.Close();
     }

@@ -53,6 +53,8 @@ public partial class MainWindow : Window
         SelectArea = (mode, delay) => CaptureOverlay.RunAsync(mode, delay, delay == 0 ? CursorToInclude() : null);
         _loading = true;
         InitializeComponent();
+        EvidenceBox.ItemsSource = ExportDialog.EvidenceChoices;
+        EvidenceBox.SelectedIndex = (int)settings.Evidence;
         _loading = false;
 
         ProjectList.ItemsSource = _projects;
@@ -151,6 +153,7 @@ public partial class MainWindow : Window
 
     public void DisposeServices()
     {
+        StopAgentPipe();
         _tray.Visible = false;
         _tray.Dispose();
         _hotkeys.Dispose();
@@ -215,16 +218,32 @@ public partial class MainWindow : Window
         _settings.LastProject = project.Name;
         ReloadEntries(project);
 
-        if (!_sessions.TryGetValue(project, out var tabs))
-        {
-            _sessions[project] = tabs = [];
-            foreach (var id in project.Data.OpenTabs)
-                if (_entries.FirstOrDefault(x => x.Id == id) is { } entry && TryOpenSession(entry, false) is { } s) tabs.Add(s);
-        }
+        var tabs = TabsOf(project, () => _entries);
         Tabs.ItemsSource = tabs;
         Tabs.SelectedItem = tabs.FirstOrDefault(t => t.Entry.Id == project.Data.ActiveTab) ?? tabs.LastOrDefault();
         if (Tabs.SelectedItem == null) SetCurrent(null);
         SaveTabs();
+    }
+
+    /// <summary>プロジェクトのタブ。まだ読み込んでいなければ、前回開いていたタブを復元する。</summary>
+    private ObservableCollection<EditorSession> TabsOf(Project project, Func<IEnumerable<CaptureEntry>> entries)
+    {
+        if (_sessions.TryGetValue(project, out var tabs)) return tabs;
+        tabs = [];
+        if (project.Data.OpenTabs.Count > 0)
+        {
+            var list = entries().ToList();
+            foreach (var id in project.Data.OpenTabs)
+                if (list.Find(x => x.Id == id) is { } entry && TryOpenSession(entry, false) is { } s) tabs.Add(s);
+        }
+        return _sessions[project] = tabs;
+    }
+
+    /// <summary>画像を新しい順に読む。開いているタブがあれば同じ Entry を使い、名前やサムネイルの更新を一覧にも反映する。</summary>
+    private List<CaptureEntry> LoadEntries(Project project)
+    {
+        var open = _sessions.TryGetValue(project, out var tabs) ? tabs.ToDictionary(t => t.Entry.Id, t => t.Entry) : [];
+        return [.. _store.LoadEntries(project).Select(x => open.GetValueOrDefault(x.Id, x))];
     }
 
     private void ReloadEntries(Project project)
@@ -235,9 +254,7 @@ public partial class MainWindow : Window
         _entries.Clear();
         try
         {
-            // 開いているタブがあれば同じ Entry を使い、名前やサムネイルの更新を一覧にも反映する
-            var open = _sessions.TryGetValue(project, out var tabs) ? tabs.ToDictionary(t => t.Entry.Id, t => t.Entry) : [];
-            var list = _store.LoadEntries(project).Select(x => open.GetValueOrDefault(x.Id, x)).ToList();
+            var list = LoadEntries(project);
             foreach (var x in project.Data.ShowInOrder ? ProjectStore.InOrder(project, list) : list) _entries.Add(x);
         }
         catch (Exception ex) when (IsFileError(ex)) { Status.Text = "画像の一覧を読み込めません: " + ex.Message; }
@@ -298,6 +315,7 @@ public partial class MainWindow : Window
     internal void FinishExport(Project p, ExportDialog d, string folder)
     {
         d.Remember(_settings);
+        EvidenceBox.SelectedIndex = (int)_settings.Evidence;
         SaveSettings();
         ReloadEntries(p);
         SelectCurrentEntry();
@@ -517,22 +535,24 @@ public partial class MainWindow : Window
 
     private EditorSession? TryOpenSession(CaptureEntry entry, bool showError)
     {
-        try
-        {
-            var s = new EditorSession(_store, entry);
-            s.Changed += () =>
-            {
-                if (s == _current) UpdateEditorState();
-                if (s.Dirty) { _autoSave.Stop(); _autoSave.Start(); }
-            };
-            s.SelectionChanged += () => { if (s == _current) UpdateProperties(); };
-            return s;
-        }
+        try { return NewSession(entry); }
         catch (Exception ex) when (IsFileError(ex))
         {
             if (showError) Error($"「{entry.Title}」を開けません。\n\n{ex.Message}");
             return null;
         }
+    }
+
+    private EditorSession NewSession(CaptureEntry entry)
+    {
+        var s = new EditorSession(_store, entry);
+        s.Changed += () =>
+        {
+            if (s == _current) UpdateEditorState();
+            if (s.Dirty) { _autoSave.Stop(); _autoSave.Start(); }
+        };
+        s.SelectionChanged += () => { if (s == _current) UpdateProperties(); };
+        return s;
     }
 
     // ==== タブ ====
@@ -559,14 +579,19 @@ public partial class MainWindow : Window
         _current = s;
         Editor.Session = s;
         SelectCurrentEntry();
-        _loading = true;
-        DescriptionBox.Text = s?.Entry.Description ?? "";
-        DescriptionBox.IsUndoEnabled = false; // 前の画像の説明まで元に戻せないよう、履歴を消す
-        DescriptionBox.IsUndoEnabled = true;
-        _loading = false;
+        ShowDescription();
         UpdateTitle();
         UpdateEditorState();
         UpdateProperties();
+    }
+
+    private void ShowDescription()
+    {
+        _loading = true;
+        DescriptionBox.Text = _current?.Entry.Description ?? "";
+        DescriptionBox.IsUndoEnabled = false; // 前の画像の説明まで元に戻せないよう、履歴を消す
+        DescriptionBox.IsUndoEnabled = true;
+        _loading = false;
     }
 
     private void CloseTab_Click(object sender, RoutedEventArgs e)
@@ -763,6 +788,8 @@ public partial class MainWindow : Window
             _settings.WindowHotkey = d.WindowHotkey;
             _settings.IncludeCursor = d.IncludeCursor;
             _settings.CloseToTray = d.CloseToTray;
+            _settings.AllowAgents = d.AllowAgents;
+            UpdateAgentPipe();
             if (!string.Equals(Path.GetFullPath(d.RootFolder), _store.Root, StringComparison.OrdinalIgnoreCase))
             {
                 if (!SaveAll()) return;
@@ -780,8 +807,13 @@ public partial class MainWindow : Window
     private async void Copy_Click(object sender, RoutedEventArgs e)
     {
         Editor.CommitText();
-        if (_current is { } s && await TryCopy(s.Render())) Notify("クリップボードにコピーしました。");
+        if (_current is { } s && await TryCopy(RenderForOutput(s))) Notify($"クリップボードにコピーしました{EvidenceNote}。");
     }
+
+    private System.Windows.Media.Imaging.BitmapSource RenderForOutput(EditorSession s) => EvidenceBand.Add(s.Render(), s.Entry, _settings.Evidence);
+
+    /// <summary>帯を付けたことに気付けるよう、結果の知らせに添える。</summary>
+    private string EvidenceNote => _settings.Evidence == EvidencePosition.None ? "" : "（撮影情報付き）";
 
     /// <summary>クリップボードの画像を読む処理。テストでは実際のクリップボードに触れないものに差し替える。</summary>
     internal Func<Task<System.Windows.Media.Imaging.BitmapSource?>> ReadClipboard { get; set; } = ExportService.ReadClipboardAsync;
@@ -864,10 +896,10 @@ public partial class MainWindow : Window
         }
         Try("保存できません", () =>
         {
-            ExportService.SaveImage(s.Render(), d.FileName);
+            ExportService.SaveImage(RenderForOutput(s), d.FileName);
             _settings.LastExportFolder = Path.GetDirectoryName(d.FileName);
             SaveSettings();
-            Notify($"「{Path.GetFileName(d.FileName)}」を保存しました。");
+            Notify($"「{Path.GetFileName(d.FileName)}」を保存しました{EvidenceNote}。");
             Status.Text = "保存しました: " + d.FileName;
         });
     }
@@ -903,6 +935,13 @@ public partial class MainWindow : Window
     {
         if (_loading || _current is not { } s || GrayBox.SelectedIndex < 0) return;
         s.Edit(() => s.Doc.Gray = (GrayMode)GrayBox.SelectedIndex);
+    }
+
+    private void Evidence_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || EvidenceBox.SelectedIndex < 0) return;
+        _settings.Evidence = (EvidencePosition)EvidenceBox.SelectedIndex;
+        SaveSettings();
     }
 
     private void Tool_Checked(object sender, RoutedEventArgs e)

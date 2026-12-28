@@ -36,6 +36,8 @@ public sealed class ProjectData
     public List<string> OutputExcluded { get; set; } = [];
     /// <summary>出力する文書の見出し。null はプロジェクト名。</summary>
     public string? OutputHeading { get; set; }
+    /// <summary>AI エージェントに見せて、書き込ませる。</summary>
+    public bool OpenToAi { get; set; }
 }
 
 public sealed class Project(string folder, ProjectData data) : INotifyPropertyChanged
@@ -43,6 +45,16 @@ public sealed class Project(string folder, ProjectData data) : INotifyPropertyCh
     public string Folder { get; private set; } = folder;
     public ProjectData Data { get; } = data;
     public string Name => Path.GetFileName(Folder);
+
+    public bool OpenToAi
+    {
+        get => Data.OpenToAi;
+        set
+        {
+            Data.OpenToAi = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(OpenToAi)));
+        }
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -75,6 +87,10 @@ public sealed class CaptureEntry(Project project, string id, string title, DateT
     }
 
     public string Description { get; set; } = description;
+
+    /// <summary>撮影か複製をした人。記録がなければ null。</summary>
+    public string? Author { get; init; }
+    public bool Duplicated { get; init; }
 
     public BitmapSource? Thumbnail
     {
@@ -118,6 +134,9 @@ public sealed class ProjectStore
 {
     public const string DefaultProjectName = "未分類";
     private const string ProjectFile = "project.json";
+
+    /// <summary>撮影者として記録する名前。テストや説明用の画像では差し替える。</summary>
+    internal static Func<string> CurrentUser { get; set; } = () => Environment.UserName;
 
     public string Root { get; }
 
@@ -206,6 +225,8 @@ public sealed class ProjectStore
             var docPath = Path.Combine(dir, "document.json");
             if (!File.Exists(docPath) || !File.Exists(Path.Combine(dir, "original.png"))) continue;
             string title = "（読み込めません）" + id, description = "";
+            string? author = null;
+            bool duplicated = false;
             DateTime created = Directory.GetCreationTime(dir);
             try
             {
@@ -213,9 +234,10 @@ public sealed class ProjectStore
                 title = doc.Title;
                 description = doc.Description ?? "";
                 created = doc.CreatedAt;
+                (author, duplicated) = (doc.Author, doc.Duplicated == true);
             }
             catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or UnauthorizedAccessException) { }
-            list.Add(new CaptureEntry(project, id, title, created, description));
+            list.Add(new CaptureEntry(project, id, title, created, description) { Author = author, Duplicated = duplicated });
         }
         return [.. list.OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id)];
     }
@@ -238,6 +260,7 @@ public sealed class ProjectStore
         {
             Title = string.IsNullOrWhiteSpace(title) ? now.ToString("yyyy-MM-dd HH.mm.ss") : title.Trim(),
             CreatedAt = now,
+            Author = CurrentUser(),
             ImageWidth = image.PixelWidth,
             ImageHeight = image.PixelHeight,
         };
@@ -251,6 +274,8 @@ public sealed class ProjectStore
         var doc = LoadDocument(source);
         doc.Title += " のコピー";
         doc.CreatedAt = DateTime.Now;
+        doc.Author = CurrentUser();
+        doc.Duplicated = true;
         return AddFolder(source.Project, NewCaptureId(source.Project, doc.CreatedAt), doc, path =>
         {
             File.Copy(source.OriginalPath, path);
@@ -316,7 +341,7 @@ public sealed class ProjectStore
             try { Directory.Delete(temp, true); } catch (Exception) { }
             throw;
         }
-        return new CaptureEntry(project, id, doc.Title, doc.CreatedAt, doc.Description ?? "");
+        return new CaptureEntry(project, id, doc.Title, doc.CreatedAt, doc.Description ?? "") { Author = doc.Author, Duplicated = doc.Duplicated == true };
     }
 
     public CaptureDocument LoadDocument(CaptureEntry e) => CaptureDocument.FromJson(File.ReadAllText(e.DocumentPath));
