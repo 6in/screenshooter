@@ -190,6 +190,7 @@ internal static class GuideShot
             ((ComboBox)w.FindName("OrderBox")).SelectedIndex = 1;
             UiTest.WaitFor(() => ((Border)w.FindName("Toast")).Opacity == 0, 4000);
             SavePart(w, (FrameworkElement)w.Content, "description");
+            SavePlayback(w);
 
             // AI の操作: 本物の処理を通して書き込む
             options.AllowAgents = true;
@@ -356,6 +357,31 @@ internal static class GuideShot
         var all = ReadmeShot.Capture(content, scale);
         int x = Math.Max(0, (int)(r.X * scale)), y = Math.Max(0, (int)(r.Y * scale));
         Write(new CroppedBitmap(all, new Int32Rect(x, y, Math.Min(all.PixelWidth - x, (int)(r.Width * scale)), Math.Min(all.PixelHeight - y, (int)(r.Height * scale)))), name);
+    }
+
+    /// <summary>「再生」のメニューを開いたところ。メニューは別のウィンドウなので、ボタンの下に重ねて描く。</summary>
+    private static void SavePlayback(MainWindow w)
+    {
+        const double scale = 1.25;
+        var play = (Button)w.FindName("PlayButton");
+        play.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        UiTest.WaitFor(() => false, 500); // 開く動きが終わるのを待つ
+        var popup = (FrameworkElement)PresentationSource.FromVisual(play.ContextMenu).RootVisual;
+        var menu = new RenderTargetBitmap((int)(popup.ActualWidth * scale), (int)(popup.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        menu.Render(popup);
+        play.ContextMenu.IsOpen = false;
+        UiTest.Pump();
+
+        var content = (FrameworkElement)w.Content;
+        var all = ReadmeShot.Capture(content, scale);
+        var at = play.TranslatePoint(new Point(0, play.ActualHeight), content);
+        int left = (int)(((FrameworkElement)w.FindName("Tabs")).TranslatePoint(new Point(), content).X * scale) - 8;
+        var image = Draw(all.PixelWidth, all.PixelHeight, dc =>
+        {
+            dc.DrawImage(all, new Rect(0, 0, all.PixelWidth, all.PixelHeight));
+            dc.DrawImage(menu, new Rect(at.X * scale, at.Y * scale, menu.PixelWidth, menu.PixelHeight));
+        });
+        Write(new CroppedBitmap(image, new Int32Rect(left, 0, all.PixelWidth - left, all.PixelHeight)), "playback");
     }
 
     private static void SaveDialog(Window d, string name)
