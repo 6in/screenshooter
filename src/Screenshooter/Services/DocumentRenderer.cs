@@ -62,7 +62,7 @@ public static class DocumentRenderer
                 break;
             case ShapeKind.Text:
                 if (fill != null) dc.DrawRoundedRectangle(fill, null, Bounds(s), 4, 4);
-                dc.DrawText(MakeText(s, stroke), new Point(s.X1, s.Y1));
+                ColorEmoji.DrawText(dc, MakeText(s, stroke), new Point(s.X1, s.Y1), gray);
                 break;
             case ShapeKind.Step:
                 double r = StepRadius(s);
@@ -225,8 +225,12 @@ public static class DocumentRenderer
         return b;
     }
 
-    private static FormattedText MakeText(ShapeItem s, Brush brush) =>
-        MakeText(s.Text ?? "", s.FontFamily, s.FontSize, brush, FontWeights.SemiBold);
+    private static FormattedText MakeText(ShapeItem s, Brush brush)
+    {
+        var text = MakeText(s.Text ?? "", s.FontFamily, s.FontSize, brush, FontWeights.SemiBold);
+        ColorEmoji.ApplyFont(text, s.Text ?? "");
+        return text;
+    }
 
     private static FormattedText MakeText(string text, string font, double size, Brush brush, FontWeight weight) =>
         new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,

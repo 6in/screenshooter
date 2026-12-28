@@ -53,6 +53,12 @@ internal static class GuideShot
         });
         ReadmeShot.Add(store, project, "トリミング", order, _ => { });
         ReadmeShot.Add(store, project, "貼り付け", order, _ => { });
+        ReadmeShot.Add(store, project, "絵文字", customer, d =>
+        {
+            d.Shapes.Add(new() { Kind = ShapeKind.Text, X1 = 560, Y1 = 78, X2 = 560, Y2 = 78, Text = "ここを確認 👀", FontSize = 28, Fill = White });
+            d.Shapes.Add(new() { Kind = ShapeKind.Text, X1 = 690, Y1 = 220, X2 = 690, Y2 = 220, Text = "⚠️ 要確認", FontSize = 26, Fill = White });
+            d.Shapes.Add(new() { Kind = ShapeKind.Text, X1 = 540, Y1 = 396, X2 = 540, Y2 = 396, Text = "保存できたら完了 🎉👍", FontSize = 28, Stroke = Blue, Fill = White });
+        });
         project.Data.ActiveTab = project.Data.OpenTabs[0];
         store.SaveProject(project);
 
@@ -104,6 +110,18 @@ internal static class GuideShot
             s.AddImage(Message(), new Point(640, 330));
             UiTest.Pump();
             SavePart(w, area, "paste");
+
+            s = Open(5, "Select");
+            s.Selected = s.Doc.Shapes[2];
+            UiTest.Pump();
+            SavePart(w, area, "emoji");
+
+            // 利用者のクリップボードには書かず、表示だけを出す
+            s.Selected = null;
+            w.WriteClipboard = _ => Task.CompletedTask;
+            UiTest.Descendants<Button>(w).Single(b => b.ToolTip is string t && t.Contains("(Ctrl+C)")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            UiTest.WaitFor(() => false, 400);
+            SavePart(w, area, "toast");
 
             var settings = new AppSettings { RootFolder = @"C:\Users\sample\Screenshooter" };
             SaveDialog(new SettingsDialog(w, settings), "settings");

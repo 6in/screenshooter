@@ -40,6 +40,7 @@ internal static class Program
             Test("壊れたJSONや新しい版は開かない", RejectsBadDocuments);
             Test("矩形・矢印・テキスト・連番が描かれる", ShapesAreDrawn);
             Test("曲がった矢印", CurvedArrow);
+            Test("カラー絵文字", Emoji);
             Test("白黒化の3モード", GrayModes);
             Test("モザイク・ぼかし・塗りつぶしで元の画素が残らない", Redactions);
             Test("縮小してもモザイクの下が透けない", RedactionSurvivesResize);
@@ -277,6 +278,46 @@ internal static class Program
             sheet.Shapes.Add(new() { Kind = ShapeKind.Arrow, X1 = x, Y1 = 500, X2 = x + 110, Y2 = 500, StrokeWidth = 6, Bend = bends[i], BendShift = 0.3 });
         }
         ImageFiles.SavePng(Render(Solid(Colors.White, 1000, 560), sheet), Path.Combine(dir, "arrows.png"));
+    }
+
+    private static void Emoji()
+    {
+        var src = Solid(Colors.White, 400, 120);
+        ShapeItem Item(string text, string color = "#FF000000") => new() { Kind = ShapeKind.Text, X1 = 20, Y1 = 20, X2 = 20, Y2 = 20, Text = text, FontSize = 48, Stroke = color };
+        // 色の付いた画素の数。黒い文字と白い背景なら 0 になる
+        int Colored(CaptureDocument d)
+        {
+            var px = Px(Render(src, d));
+            return Enumerable.Range(0, px.Length / 4).Count(i => Math.Max(px[i * 4], Math.Max(px[i * 4 + 1], px[i * 4 + 2])) - Math.Min(px[i * 4], Math.Min(px[i * 4 + 1], px[i * 4 + 2])) > 60);
+        }
+        foreach (var t in new[] { "😀", "⭐", "✅", "❤️", "⚠️", "👍🏽", "👩‍💻", "👨‍👩‍👧", "1️⃣" })
+            Check(Colored(Doc(src, Item(t))) > 100, t + " がカラーにならない");
+        foreach (var t in new[] { "日本語 ABC 123 ①→※", "❤\uFE0E", "#*" })
+            Check(Colored(Doc(src, Item(t))) == 0, t + " に色が付いた");
+
+        // 前後の文字の色と位置は変わらない
+        var before = Px(Render(src, Doc(src, Item("手順", "#FF0000FF"))));
+        var after = Px(Render(src, Doc(src, Item("手順😀", "#FF0000FF"))));
+        int left = 400;
+        for (int i = 0; i < before.Length; i++) if (before[i] != after[i]) left = Math.Min(left, i / 4 % 400);
+        Check(left is > 100 and < 400, "絵文字の前の文字が変わった: " + left);
+
+        var gray = Doc(src, Item("😀"));
+        gray.Gray = GrayMode.All;
+        Check(Colored(gray) == 0, "白黒にならない");
+
+        // 半透明の文字色は、絵文字全体に効く
+        int Darkest(string color) => Px(Render(src, Doc(src, Item("😀", color)))).Where((_, i) => i % 4 != 3).Min();
+        Check(Darkest("#80000000") >= 120 && Darkest("#FF000000") < 100, "半透明にならない");
+
+        if (Environment.GetEnvironmentVariable("SCREENSHOOTER_UI_SHOT") is not { Length: > 0 } dir) return;
+        Directory.CreateDirectory(dir);
+        var sheet = Doc(Solid(Color.FromRgb(0xF2, 0xF5, 0xFA), 900, 420));
+        sheet.Shapes.Add(new() { Kind = ShapeKind.Text, X1 = 20, Y1 = 20, Text = "完了しました 🎉✨ 確認OK👍", FontSize = 44, Stroke = "#FF1E6FEB" });
+        sheet.Shapes.Add(new() { Kind = ShapeKind.Text, X1 = 20, Y1 = 110, Text = "😀😂🥺😭🔥❤️⭐✅❌⚠️1️⃣2️⃣", FontSize = 44, Fill = "#FFFFFFFF" });
+        sheet.Shapes.Add(new() { Kind = ShapeKind.Text, X1 = 20, Y1 = 200, Text = "👍🏽 👩‍💻 👨‍👩‍👧 🐱‍👤 🇯🇵 ☀ ☀️ 半角ABC", FontSize = 44 });
+        sheet.Shapes.Add(new() { Kind = ShapeKind.Text, X1 = 20, Y1 = 290, Text = "小さい文字でも読める 🚀📌\n2行目 💡 改行しても揃う", FontSize = 22 });
+        ImageFiles.SavePng(Render(Solid(Color.FromRgb(0xF2, 0xF5, 0xFA), 900, 420), sheet), Path.Combine(dir, "emoji.png"));
     }
 
     private static void GrayModes()

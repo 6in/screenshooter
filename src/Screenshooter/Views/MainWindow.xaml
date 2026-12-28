@@ -343,6 +343,15 @@
                         <TextBlock Text="画像が開かれていません" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                         <TextBlock x:Name="EmptyHint" Margin="0,10,0,0" Foreground="#6B7280" TextAlignment="Center"/>
                     </StackPanel>
+                    <!-- 操作の結果を少しの間だけ知らせる。マウス操作は下の画像へ通す -->
+                    <Border x:Name="Toast" Opacity="0" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="24"
+                            Background="#F0242A35" CornerRadius="8" Padding="16,11">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="ToastIcon" Style="{StaticResource Glyph}" FontSize="17"/>
+                            <TextBlock x:Name="ToastText" Foreground="White" FontSize="15" Margin="10,0,0,0" MaxWidth="560" TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                    </Border>
                 </Grid>
             </Border>
         </DockPanel>

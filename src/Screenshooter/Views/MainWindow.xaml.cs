@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Screenshooter.Capture;
@@ -685,11 +686,38 @@ public partial class MainWindow : Window
     private async void Copy_Click(object sender, RoutedEventArgs e)
     {
         Editor.CommitText();
-        if (_current is { } s && await TryCopy(s.Render())) Status.Text = "クリップボードにコピーしました。";
+        if (_current is { } s && await TryCopy(s.Render())) Notify("クリップボードにコピーしました。");
     }
 
     /// <summary>クリップボードの画像を読む処理。テストでは実際のクリップボードに触れないものに差し替える。</summary>
     internal Func<Task<System.Windows.Media.Imaging.BitmapSource?>> ReadClipboard { get; set; } = ExportService.ReadClipboardAsync;
+
+    /// <summary>クリップボードへ画像を書く処理。テストで差し替える。</summary>
+    internal Func<System.Windows.Media.Imaging.BitmapSource, Task> WriteClipboard { get; set; } = ExportService.CopyAsync;
+
+    /// <summary>操作の結果をトーストと状態表示で知らせる。続けて呼ぶと、最初から表示し直す。</summary>
+    private void Notify(string text, bool ok = true)
+    {
+        Status.Text = text;
+        ToastText.Text = text;
+        ToastIcon.Text = ok ? "\uE73E" : "\uE7BA";
+        ToastIcon.Foreground = new SolidColorBrush(ok ? Color.FromRgb(0x6C, 0xDC, 0x8C) : Color.FromRgb(0xFF, 0xC8, 0x57));
+        // 失敗の文は長いので、読めるように長く出す
+        var end = TimeSpan.FromSeconds(ok ? 2 : 4.5);
+        Toast.BeginAnimation(OpacityProperty, new DoubleAnimationUsingKeyFrames
+        {
+            KeyFrames =
+            {
+                new DiscreteDoubleKeyFrame(0, TimeSpan.Zero),
+                new LinearDoubleKeyFrame(1, TimeSpan.FromMilliseconds(120)),
+                new DiscreteDoubleKeyFrame(1, end),
+                new LinearDoubleKeyFrame(0, end + TimeSpan.FromMilliseconds(300)),
+            },
+        });
+        // 画面読み上げにも伝える
+        System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(ToastText)?
+            .RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
+    }
 
     private async void Paste_Click(object sender, RoutedEventArgs e)
     {
@@ -700,13 +728,13 @@ public partial class MainWindow : Window
         {
             var image = await ReadClipboard();
             if (s != _current || s.InGesture) return; // 待つ間に別の画像へ切り替えた
-            if (image == null) { Status.Text = "クリップボードに画像がありません。"; return; }
-            if (!CaptureDocument.IsValidOutputSize(image.PixelWidth, image.PixelHeight)) { Status.Text = "画像が大きすぎるため貼り付けられません。"; return; }
+            if (image == null) { Notify("クリップボードに画像がありません。", false); return; }
+            if (!CaptureDocument.IsValidOutputSize(image.PixelWidth, image.PixelHeight)) { Notify("画像が大きすぎるため貼り付けられません。", false); return; }
             s.AddImage(image, Editor.VisibleCenter());
             SelectTool(Tool.Select); // すぐに動かせるようにする
             Status.Text = "画像を貼り付けました。";
         }
-        catch (System.Runtime.InteropServices.ExternalException) { Status.Text = "貼り付けできませんでした。ほかのアプリがクリップボードを使用中です。"; }
+        catch (System.Runtime.InteropServices.ExternalException) { Notify("貼り付けできませんでした。ほかのアプリがクリップボードを使用中です。", false); }
         catch (Exception ex) when (IsFileError(ex)) { Error($"画像を貼り付けられません。\n\n{ex.Message}"); }
     }
 
@@ -714,10 +742,10 @@ public partial class MainWindow : Window
 
     private async Task<bool> TryCopy(System.Windows.Media.Imaging.BitmapSource image)
     {
-        try { await ExportService.CopyAsync(image); return true; }
+        try { await WriteClipboard(image); return true; }
         catch (System.Runtime.InteropServices.ExternalException)
         {
-            Status.Text = "コピーできませんでした。ほかのアプリがクリップボードを使用中です。";
+            Notify("コピーできませんでした。ほかのアプリがクリップボードを使用中です。", false);
             return false;
         }
     }
@@ -745,6 +773,7 @@ public partial class MainWindow : Window
             ExportService.SaveImage(s.Render(), d.FileName);
             _settings.LastExportFolder = Path.GetDirectoryName(d.FileName);
             SaveSettings();
+            Notify($"「{Path.GetFileName(d.FileName)}」を保存しました。");
             Status.Text = "保存しました: " + d.FileName;
         });
     }

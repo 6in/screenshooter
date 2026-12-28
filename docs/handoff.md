@@ -8,7 +8,7 @@
 ## 1. 現在の状態
 
 - Windows 用のキャプチャ＋注釈アプリ。C# / .NET 10 / WPF（トレイアイコンと色選択だけ WinForms）。外部パッケージは使っていない。
-- 最新の公開版は [v0.1.1](https://github.com/6in/screenshooter/releases/tag/v0.1.1)。その後に矢印の曲線を追加した（次の版で公開する）。仕様書の機能はすべて実装済みで、着手中の作業や、依頼されて残っている作業はない。
+- 最新の公開版は [v0.1.1](https://github.com/6in/screenshooter/releases/tag/v0.1.1)。その後に矢印の曲線、カラー絵文字、コピー時などのトーストを追加した（次の版で公開する）。仕様書の機能はすべて実装済みで、着手中の作業や、依頼されて残っている作業はない。
 - テストは手元と GitHub Actions の両方で成功している。
 
 ## 2. 作業を始める
@@ -47,6 +47,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 | `Services/ImageProcessor.cs` | 画素の処理。貼り付け画像、白黒化、モザイク等を焼き込む |
 | `Services/DocumentRenderer.cs` | 図形の描画と当たり判定。画面表示と画像出力で共通 |
 | `Services/CursorArt.cs` | カーソルの絵。撮影時の描き込みとカーソル図形で共通 |
+| `Services/ColorEmoji.cs` | テキストの絵文字をカラーで描く |
 | `Services/ProjectStore.cs`, `ExportService.cs` | フォルダの読み書き / 画像出力とクリップボード |
 | `Views/MainWindow.xaml(.cs)`, `Dialogs.cs`, `ColorButton.cs` | 画面 |
 | `tests/Screenshooter.Tests/` | 自作のコンソールテスト。`UiTest.cs` は本物の画面部品を操作する |
@@ -81,6 +82,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 - **カーソルの実物の絵は粗い。** 取得できるのは標準サイズだけで、ポインターサイズを大きくしていると引き伸ばされる。一度実装して見た目の指摘を受け、専用の絵を描く方式に変えた。元に戻さない。
 - **フックのコールバックは専用スレッドで動く。** 画面の処理は `Dispatcher.BeginInvoke` で渡し、すぐに戻る。遅れると PC 全体のキー入力が遅くなる。
 - **`TemplateBinding` は文字列を `Geometry` に変換しない。** ツールボタンのアイコンが消えるので、`Tag` は `{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}` で渡す。
+- **WPF の文字描画は絵文字を単色にする。** `ColorEmoji` が、絵文字フォントの COLR / CPAL 表（色ごとの輪郭と色）を読んで重ねている。文字の組み合わせの解決は WPF に任せている。入力中の `TextBox` は単色のまま。
 - **`CaptureMode` は WPF にも同名の型がある。** using の別名で区別している。
 - **pack URI には `/Screenshooter;component/` を付ける。** 省くとテストから読めない。
 - **`installer/Screenshooter.iss` は BOM 付き UTF-8。** BOM がないと日本語が化ける。`AppId` は変えない（変えると別のアプリとして入り、上書きできなくなる）。
@@ -93,7 +95,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 - **UI テストで `new App()` を使わない。** 本物の起動処理が走り、利用者の保存先に触れる。`new Application { ... }` を使う。
 - **手元で実行すると、画面の左上に小さな窓が一瞬出て、`Win+Shift+S` のキー入力が実際に送られる。** 実行中はキーボードに触らない。
 - 本物のクリップボードを使う確認は、利用者の内容を消さないよう GitHub Actions 上だけで行う。
-- 差し替え口: `MainWindow` の `SelectArea`、`ReadCursor`、`ReadClipboard`。マウス操作は `EditorCanvas` の `PointerDown` / `PointerMove` / `PointerUp` を直接呼ぶ。
+- 差し替え口: `MainWindow` の `SelectArea`、`ReadCursor`、`ReadClipboard`、`WriteClipboard`。マウス操作は `EditorCanvas` の `PointerDown` / `PointerMove` / `PointerUp` を直接呼ぶ。
 - 環境変数 `SCREENSHOOTER_UI_SHOT` にフォルダを指定すると、画面の画像が残る。**見た目を変えたら、必ず画像を開いて確かめる。** テストが通っても、アイコンの欠けや粗さは見つからない。
 - README の画像は `--readme-shot`、使い方ガイドの画像は `--guide-shots`（`GuideShot.cs`）で撮り直す。画面の見た目を変えたら、両方とも撮り直す。タイマーの画像だけは、メニューと枠を絵で再現している。写っているのは架空のデータだけで、実際の画面やキャプチャは載せない。
 

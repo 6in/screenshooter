@@ -116,6 +116,25 @@ internal static class UiTest
             w.ReadClipboard = () => Task.FromResult<BitmapSource?>(null);
             paste.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Check(copied.Doc.Shapes.Count == count && ((TextBlock)w.FindName("Status")).Text.Contains("画像がありません"), "画像がないときの案内が出ない");
+            var toast = (Border)w.FindName("Toast");
+            string ToastText() => ((TextBlock)w.FindName("ToastText")).Text;
+            WaitFor(() => toast.Opacity > 0.95, 1000);
+            Check(toast.Opacity > 0.95 && ToastText().Contains("画像がありません"), "貼り付けられないことがトーストに出ない");
+            Shot(w, "toast-failed");
+            var copyButton = Descendants<Button>(w).Single(b => b.ToolTip is string t && t.Contains("(Ctrl+C)"));
+            BitmapSource? copiedImage = null;
+            w.WriteClipboard = image => { copiedImage = image; return Task.CompletedTask; };
+            copyButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            // 直前のトーストが消える前に押しても、新しい内容で出し直す
+            WaitFor(() => false, 250);
+            Check(copiedImage?.PixelWidth == copied.Doc.FinalWidth && toast.Opacity > 0.95 && ToastText().Contains("コピーしました"), "コピーのトーストが出ない");
+            Check(!toast.IsHitTestVisible, "トーストがマウス操作を妨げる");
+            Shot(w, "toast-copied");
+            WaitFor(() => toast.Opacity == 0, 4000);
+            Check(toast.Opacity == 0, "トーストが消えない");
+            w.WriteClipboard = _ => throw new System.Runtime.InteropServices.COMException("使用中");
+            copyButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Check(ToastText().Contains("コピーできませんでした"), "コピーの失敗を知らせない");
             Pick("Rectangle");
             w.ReadClipboard = () => Task.FromResult<BitmapSource?>(Program.Noise(200, 100));
             paste.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -347,7 +366,7 @@ internal static class UiTest
         target.Close();
     }
 
-    private static void WaitFor(Func<bool> done, int milliseconds)
+    internal static void WaitFor(Func<bool> done, int milliseconds)
     {
         var until = DateTime.UtcNow.AddMilliseconds(milliseconds);
         while (!done() && DateTime.UtcNow < until) { Pump(); Thread.Sleep(10); }
@@ -360,7 +379,7 @@ internal static class UiTest
         Dispatcher.PushFrame(frame);
     }
 
-    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    internal static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
     {
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
         {
