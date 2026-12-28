@@ -190,6 +190,7 @@ internal static class UiTest
             Agent(w, settings, store);
             Timer(w, settings);
             Playback(w, settings);
+            AllTabs(w, settings);
         }
         finally
         {
@@ -291,6 +292,49 @@ internal static class UiTest
     }
 
     /// <summary>一覧の「…」ボタンは、そのプロジェクトを選んで操作のメニューを開く。</summary>
+    /// <summary>すべての画像を出力順でタブに出し、まとめて閉じる。</summary>
+    private static void AllTabs(MainWindow w, AppSettings settings)
+    {
+        var tabs = (ListBox)w.FindName("Tabs");
+        var editor = (EditorView)w.FindName("Editor");
+        var close = (Button)w.FindName("CloseAllButton");
+        var list = (ListBox)w.FindName("EntryList");
+        var project = (Project)((ListBox)w.FindName("ProjectList")).SelectedItem;
+        void OpenAll() { ((MenuItem)w.FindName("OpenAllMenu")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump(); }
+        void CloseAll() { close.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); Pump(); }
+        string[] Ids() => [.. tabs.Items.Cast<EditorSession>().Select(s => s.Entry.Id)];
+        string[] Saved() => [.. new ProjectStore(settings.RootFolder).LoadProjects().Single(p => p.Name == project.Name).Data.OpenTabs];
+
+        var ids = list.Items.Cast<CaptureEntry>().Select(x => x.Id).ToList();
+        Check(ids.Count >= 3 && tabs.Items.Count == 1 && close.IsVisible, "試す画像が足りないか、閉じるボタンがない");
+        // 一覧の並びとも撮影順とも違う出力順にする。開いているタブは途中に来る
+        var kept = (EditorSession)tabs.Items[0];
+        var order = ids.Where(x => x != kept.Entry.Id).ToList();
+        order.Insert(1, kept.Entry.Id);
+        project.Data.Order = order;
+        OpenAll();
+        Check(Ids().SequenceEqual(order) && Saved().SequenceEqual(order), "出力順でタブに並ばない");
+        Check(tabs.Items[1] == kept && tabs.SelectedItem == kept && editor.Session == kept, "開いていたタブか、表示中の画像が変わった");
+        Check(tabs.Items.Cast<EditorSession>().Where(s => s != kept).All(s => !s.IsImageLoaded), "表示していない画像まで読み込む");
+        Shot(w, "all-tabs");
+
+        // 順番がばらばらでも、もう一度選べば出力順に直る。同じ画像は増えない
+        order.Reverse();
+        var before = tabs.Items.Cast<EditorSession>().ToHashSet();
+        OpenAll();
+        Check(Ids().SequenceEqual(order) && before.SetEquals(tabs.Items.Cast<EditorSession>()) && editor.Session == kept, "開いているタブが出力順に並び直らない");
+
+        // まとめて閉じる: 保存前の編集は残り、画像も消えない
+        var edited = tabs.Items.Cast<EditorSession>().First(s => s != kept);
+        edited.Edit(() => edited.Doc.Description = "閉じる前の編集");
+        CloseAll();
+        Check(tabs.Items.Count == 0 && editor.Session == null && !close.IsVisible && Saved().Length == 0, "すべてのタブが閉じない");
+        Check(list.Items.Count == ids.Count && new ProjectStore(settings.RootFolder).LoadDocument(edited.Entry).Description == "閉じる前の編集", "閉じると画像か編集が失われる");
+        Check(before.Where(s => s != kept).All(s => !s.IsImageLoaded || s == edited), "閉じる途中で、ほかの画像を読み込む");
+        OpenAll();
+        Check(Ids().SequenceEqual(order) && editor.Session == tabs.Items[0], "何も開いていないとき、最初の画像が表示されない");
+    }
+
     private static void ProjectMenu(MainWindow w, AppSettings settings)
     {
         var projects = (ListBox)w.FindName("ProjectList");

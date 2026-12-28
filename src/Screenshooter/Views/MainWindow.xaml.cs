@@ -531,6 +531,31 @@ public partial class MainWindow : Window
         SaveTabs();
     }
 
+    /// <summary>プロジェクトの画像をすべてタブに出し、出力順に並べる。開いていたタブは編集の履歴ごと残し、表示中の画像も変えない。</summary>
+    private void OpenAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentProject is not { } p || !_sessions.TryGetValue(p, out var tabs)) return;
+        if (_entries.Count == 0) { Notify("表示する画像がありません。", false); return; }
+        StopPlayback();
+        int next = 0, failed = 0;
+        foreach (var entry in ProjectStore.InOrder(p, _entries))
+        {
+            if (FindSession(entry) is { } open)
+            {
+                // 表示中のタブを動かすと選択が外れるので、手前のタブを後ろへ回して位置を合わせる
+                if (open == Tabs.SelectedItem) while (tabs.IndexOf(open) > next) tabs.Move(next, tabs.Count - 1);
+                else tabs.Move(tabs.IndexOf(open), next);
+                next++;
+            }
+            else if (TryOpenSession(entry, false) is { } s) tabs.Insert(next++, s);
+            else failed++;
+        }
+        if (Tabs.SelectedItem == null && tabs.Count > 0) Tabs.SelectedItem = tabs[0];
+        if (Tabs.SelectedItem != null) Tabs.ScrollIntoView(Tabs.SelectedItem);
+        SaveTabs();
+        if (failed > 0) Notify($"{failed}枚の画像を開けませんでした。", false);
+    }
+
     private EditorSession? FindSession(CaptureEntry entry) =>
         _sessions.TryGetValue(entry.Project, out var tabs) ? tabs.FirstOrDefault(t => t.Entry.Id == entry.Id) : null;
 
@@ -600,6 +625,16 @@ public partial class MainWindow : Window
     private void CloseTab_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is EditorSession s && CloseTab(s)) SaveTabs();
+    }
+
+    /// <summary>表示中のタブは最後に閉じる。先に閉じると、残りのタブを1つずつ表示してしまう。保存できないタブがあれば、そこでやめる。</summary>
+    private void CloseAllTabs_Click(object sender, RoutedEventArgs e)
+    {
+        if (Tabs.ItemsSource is not IEnumerable<EditorSession> tabs) return;
+        StopPlayback();
+        foreach (var s in tabs.OrderBy(t => t == _current).ToList())
+            if (!RemoveTab(s, true)) break;
+        SaveTabs();
     }
 
     private void Tabs_MouseDown(object sender, MouseButtonEventArgs e)

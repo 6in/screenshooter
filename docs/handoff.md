@@ -113,6 +113,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 - **`IntervalSession.FindPending` は撮影中にも呼ばれる。** ここで空のフォルダを消すと、撮り始めたばかりの撮影が壊れる。
 - **`--mcp` の標準出力には、MCP の返事以外を書かない。** 1行でも混ざると通信が壊れる。
 - **`--mcp` のプロセスは、AI のアプリが動いている間ずっと残り、exe をロックする。** `Screenshooter-Running` の目印は付けず、代わりにインストーラーが `Screenshooter-Mcp-Exit` の合図を送って終わらせる。開発中に exe を置き換えられないときも、これを疑う。
+- **`ObservableCollection.Move` で選択中の項目を動かすと、`ListBox` の選択が外れる。** タブを並べ直すときは、表示中のタブを動かさず、ほかのタブを動かす（`OpenAll_Click`）。
 - **PowerShell は、引用符のない `--` を取り除くことがある。** 設定画面でコピーする `claude mcp add` のコマンドでは `"--"` と書いている。
 
 ## 6. テスト

@@ -137,6 +137,8 @@
                 </ListBox.ItemTemplate>
                 <ListBox.ContextMenu>
                     <ContextMenu Opened="ProjectMenu_Opened" Closed="ProjectMenu_Closed">
+                        <MenuItem x:Name="OpenAllMenu" Header="すべての画像をタブに表示" Click="OpenAll_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE8A9;"/></MenuItem.Icon></MenuItem>
+                        <Separator/>
                         <MenuItem Header="名前を変更…" Click="RenameProject_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xE8AC;"/></MenuItem.Icon></MenuItem>
                         <MenuItem Header="プロジェクトを出力…" Click="ExportProject_Click"><MenuItem.Icon><TextBlock Style="{StaticResource Glyph}" Text="&#xEDE1;"/></MenuItem.Icon></MenuItem>
                         <MenuItem x:Name="AgentMenu" Header="AI に公開" IsCheckable="True" Click="AgentProject_Click"/>
@@ -241,24 +243,38 @@
             </DockPanel>
 
             <!-- タブ -->
-            <ListBox x:Name="Tabs" DockPanel.Dock="Top" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,6"
-                     ItemContainerStyle="{StaticResource TabItemStyle}" SelectionChanged="Tabs_SelectionChanged"
-                     ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                     PreviewMouseWheel="Tabs_Wheel" PreviewMouseDown="Tabs_MouseDown">
-                <ListBox.ItemsPanel>
-                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
-                </ListBox.ItemsPanel>
-                <ListBox.ItemTemplate>
-                    <DataTemplate>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding Entry.Title}" MaxWidth="170" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Entry.Title}"/>
-                            <Button Click="CloseTab_Click" Focusable="False" Padding="5" Margin="6,0,0,0" Background="Transparent" BorderThickness="0" ToolTip="タブを閉じる（画像は残ります）">
-                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE711;" FontSize="9"/>
-                            </Button>
-                        </StackPanel>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                <!-- タブが多くても隠れないよう、スクロールする部分の外に置く -->
+                <Button x:Name="CloseAllButton" DockPanel.Dock="Right" Click="CloseAllTabs_Click" Focusable="False" Margin="6,0,0,0" VerticalAlignment="Top"
+                        ToolTip="すべてのタブを閉じる（画像は残ります）" AutomationProperties.Name="すべてのタブを閉じる">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource Bar}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasItems, ElementName=Tabs}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <Path Style="{StaticResource IconPath}" Data="M5,4 V1 H15 V11 H12 M1,4 H12 V15 H1 Z M4.2,7.2 L8.8,11.8 M8.8,7.2 L4.2,11.8"/>
+                </Button>
+                <ListBox x:Name="Tabs" Background="Transparent" BorderThickness="0" Padding="0" Margin="0"
+                         ItemContainerStyle="{StaticResource TabItemStyle}" SelectionChanged="Tabs_SelectionChanged"
+                         ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                         PreviewMouseWheel="Tabs_Wheel" PreviewMouseDown="Tabs_MouseDown">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Entry.Title}" MaxWidth="170" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Entry.Title}"/>
+                                <Button Click="CloseTab_Click" Focusable="False" Padding="5" Margin="6,0,0,0" Background="Transparent" BorderThickness="0" ToolTip="タブを閉じる（画像は残ります）">
+                                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE711;" FontSize="9"/>
+                                </Button>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
 
             <!-- 状態表示 -->
             <DockPanel DockPanel.Dock="Bottom" Margin="4,6,0,0">

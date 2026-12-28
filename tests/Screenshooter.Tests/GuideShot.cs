@@ -196,6 +196,7 @@ internal static class GuideShot
             UiTest.WaitFor(() => ((Border)w.FindName("Toast")).Opacity == 0, 4000);
             SavePart(w, (FrameworkElement)w.Content, "description");
             SavePlayback(w);
+            SaveProjectMenu(w);
 
             // AI の操作: 本物の処理を通して書き込む
             options.AllowAgents = true;
@@ -367,26 +368,40 @@ internal static class GuideShot
     /// <summary>「再生」のメニューを開いたところ。メニューは別のウィンドウなので、ボタンの下に重ねて描く。</summary>
     private static void SavePlayback(MainWindow w)
     {
-        const double scale = 1.25;
         var play = (Button)w.FindName("PlayButton");
-        play.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        SaveMenu(w, play, play.ContextMenu, new Rect(((FrameworkElement)w.FindName("Tabs")).TranslatePoint(new Point(), (UIElement)w.Content).X - 6, 0, 10000, 10000), "playback");
+    }
+
+    /// <summary>選択中のプロジェクトの「…」を押したところ。</summary>
+    private static void SaveProjectMenu(MainWindow w)
+    {
+        var projects = (ListBox)w.FindName("ProjectList");
+        var button = UiTest.Descendants<Button>(projects.ItemContainerGenerator.ContainerFromItem(projects.SelectedItem)).Single();
+        SaveMenu(w, button, projects.ContextMenu, new Rect(0, 0, 620, 400), "project-menu");
+    }
+
+    /// <summary>ボタンを押してメニューを出し、画面に重ねた絵にして、一部を切り出す。</summary>
+    private static void SaveMenu(MainWindow w, Button button, ContextMenu shown, Rect part, string name)
+    {
+        const double scale = 1.25;
+        button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         UiTest.WaitFor(() => false, 500); // 開く動きが終わるのを待つ
-        var popup = (FrameworkElement)PresentationSource.FromVisual(play.ContextMenu).RootVisual;
+        var popup = (FrameworkElement)PresentationSource.FromVisual(shown).RootVisual;
         var menu = new RenderTargetBitmap((int)(popup.ActualWidth * scale), (int)(popup.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         menu.Render(popup);
-        play.ContextMenu.IsOpen = false;
+        shown.IsOpen = false;
         UiTest.Pump();
 
         var content = (FrameworkElement)w.Content;
         var all = ReadmeShot.Capture(content, scale);
-        var at = play.TranslatePoint(new Point(0, play.ActualHeight), content);
-        int left = (int)(((FrameworkElement)w.FindName("Tabs")).TranslatePoint(new Point(), content).X * scale) - 8;
+        var at = button.TranslatePoint(new Point(0, button.ActualHeight), content);
         var image = Draw(all.PixelWidth, all.PixelHeight, dc =>
         {
             dc.DrawImage(all, new Rect(0, 0, all.PixelWidth, all.PixelHeight));
             dc.DrawImage(menu, new Rect(at.X * scale, at.Y * scale, menu.PixelWidth, menu.PixelHeight));
         });
-        Write(new CroppedBitmap(image, new Int32Rect(left, 0, all.PixelWidth - left, all.PixelHeight)), "playback");
+        int left = (int)(part.X * scale), top = (int)(part.Y * scale);
+        Write(new CroppedBitmap(image, new Int32Rect(left, top, Math.Min((int)(part.Width * scale), all.PixelWidth - left), Math.Min((int)(part.Height * scale), all.PixelHeight - top))), name);
     }
 
     private static void SaveDialog(Window d, string name)
