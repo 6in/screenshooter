@@ -382,7 +382,13 @@ internal static class IntervalTest
 
         (_, s, run) = Start(selected, 0.3);
         UiTest.WaitFor(() => s.Shots.Count > 0, 3000);
-        Directory.Delete(s.Folder, true);
+        // 記録の保存と重なると、Directory.Delete はエラーを出さずにフォルダを残す。消えるまで繰り返す
+        UiTest.WaitFor(() =>
+        {
+            try { if (Directory.Exists(s.Folder)) Directory.Delete(s.Folder, true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            return !Directory.Exists(s.Folder);
+        }, 3000);
         Ends(run, IntervalEnd.SaveFailed);
 
         var other = new Window { WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false, Left = 440, Top = 200, Width = 120, Height = 80 };
