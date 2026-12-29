@@ -6,7 +6,7 @@ using System.Windows.Media.Imaging;
 
 namespace Screenshooter.Models;
 
-public enum ShapeKind { Rectangle, Ellipse, Arrow, Text, Step, Redaction, Cursor, Image }
+public enum ShapeKind { Rectangle, Ellipse, Arrow, Text, Step, Redaction, Cursor, Image, Highlight }
 
 public enum CursorShape { Arrow, Hand, Text, ResizeHorizontal, ResizeVertical, ResizeDiagonalDown, ResizeDiagonalUp, Move }
 
@@ -20,7 +20,7 @@ public sealed class ShapeItem
     public string Id { get; set; } = NewId();
     public ShapeKind Kind { get; set; }
 
-    // 矩形・楕円・モザイク・貼り付けた画像: 対角の2点 / 矢印: 始点と終点 / テキスト: 左上(1のみ) / 連番: 中心(1のみ) / カーソル: 指す位置(1のみ)
+    // 矩形・楕円・蛍光ペン・モザイク・貼り付けた画像: 対角の2点 / 矢印: 始点と終点 / テキスト: 左上(1のみ) / 連番: 中心(1のみ) / カーソル: 指す位置(1のみ)
     public double X1 { get; set; }
     public double Y1 { get; set; }
     public double X2 { get; set; }
@@ -33,6 +33,8 @@ public sealed class ShapeItem
     public double BendShift { get; set; }
 
     public string Stroke { get; set; } = "#FFE53935";
+    /// <summary>蛍光ペンの色。線の色とは別に覚える。</summary>
+    public string HighlightColor { get; set; } = "#FFFFEB3B";
     /// <summary>塗り。null は塗りなし。テキストでは背景色。</summary>
     public string? Fill { get; set; }
     public double StrokeWidth { get; set; } = 4;

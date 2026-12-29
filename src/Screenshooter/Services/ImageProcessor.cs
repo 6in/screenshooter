@@ -8,15 +8,16 @@ namespace Screenshooter.Services;
 /// <summary>画像の貼り付け、白黒化、モザイク等、画素に対する処理。</summary>
 public static class ImageProcessor
 {
-    /// <summary>元画像に貼り付けた画像を重ね、白黒化とモザイク等を焼き込み、トリミングした画像を作る。</summary>
+    /// <summary>元画像に貼り付けた画像を重ね、白黒化とモザイク等と蛍光ペンを焼き込み、トリミングした画像を作る。</summary>
     public static BitmapSource BuildBase(BitmapSource source, CaptureDocument doc)
     {
         int w = source.PixelWidth, h = source.PixelHeight, stride = w * 4;
         var redactions = doc.Shapes.Where(s => s.Kind == ShapeKind.Redaction).ToList();
         var images = doc.Shapes.Where(s => s.Kind == ShapeKind.Image).ToList();
+        var highlights = doc.Shapes.Where(s => s.Kind == ShapeKind.Highlight).ToList();
         BitmapSource result = source;
 
-        if (doc.Gray != GrayMode.None || redactions.Count > 0 || images.Count > 0)
+        if (doc.Gray != GrayMode.None || redactions.Count > 0 || images.Count > 0 || highlights.Count > 0)
         {
             var px = new byte[stride * h];
             ToBgr32(source).CopyPixels(px, stride, 0);
@@ -24,6 +25,7 @@ public static class ImageProcessor
             foreach (var s in images) Paste(px, w, h, s, s.ImageFile == null ? null : doc.ImageSource?.Invoke(s.ImageFile));
             if (doc.Gray != GrayMode.None) ToGray(px);
             foreach (var r in redactions) Redact(px, w, h, r, doc.Gray == GrayMode.All);
+            foreach (var s in highlights) Highlight(px, w, h, s, doc.Gray == GrayMode.All);
             result = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, stride);
         }
 
@@ -90,6 +92,31 @@ public static class ImageProcessor
             case RedactionMode.Blur: Blur(px, w, x0, y0, x1, y1, strength); break;
             default: Mosaic(px, w, x0, y0, x1, y1, strength); break;
         }
+    }
+
+    /// <summary>
+    /// 蛍光ペン。明るい画面では色を掛け合わせ、黒い文字を黒いまま残す。
+    /// 暗い画面では掛けても見えないので、逆に明るくして、白い文字を白いまま残す。
+    /// </summary>
+    private static void Highlight(byte[] px, int w, int h, ShapeItem s, bool gray)
+    {
+        var b = s.Box;
+        int x0 = (int)Math.Clamp(Math.Round(b.Left), 0, w), x1 = (int)Math.Clamp(Math.Round(b.Right), 0, w);
+        int y0 = (int)Math.Clamp(Math.Round(b.Top), 0, h), y1 = (int)Math.Clamp(Math.Round(b.Bottom), 0, h);
+        if (x1 <= x0 || y1 <= y0) return;
+
+        long sum = 0;
+        for (int y = y0; y < y1; y++)
+            for (int i = (y * w + x0) * 4, end = (y * w + x1) * 4; i < end; i += 4) sum += Luminance(px[i + 2], px[i + 1], px[i]);
+        bool dark = sum / ((long)(x1 - x0) * (y1 - y0)) < 100;
+
+        var c = DocumentRenderer.ParseColor(s.HighlightColor, gray);
+        // 濃い色を選んでも文字が読めるよう、色を薄めて使う
+        var tables = new[] { c.B, c.G, c.R }.Select(v => Enumerable.Range(0, 256).Select(p => (byte)Math.Round(
+            dark ? 255 - (255 - p) * (1 - v / 255.0 * 0.45) : p * (1 - (1 - v / 255.0) * 0.65))).ToArray()).ToArray();
+        for (int y = y0; y < y1; y++)
+            for (int i = (y * w + x0) * 4, end = (y * w + x1) * 4; i < end; i += 4)
+                for (int ch = 0; ch < 3; ch++) px[i + ch] = tables[ch][px[i + ch]];
     }
 
     private static void Fill(byte[] px, int w, int x0, int y0, int x1, int y1, ShapeItem s, bool gray)
@@ -164,8 +191,8 @@ public sealed class BaseImageCache(BitmapSource source)
     public BitmapSource Get(CaptureDocument doc)
     {
         var key = $"{doc.Gray}|{doc.CropRect}|" + string.Join(";", doc.Shapes
-            .Where(s => s.Kind is ShapeKind.Redaction or ShapeKind.Image)
-            .Select(s => FormattableString.Invariant($"{s.X1},{s.Y1},{s.X2},{s.Y2},{s.Redaction},{s.Strength},{s.Stroke},{s.Kind},{s.ImageFile}")));
+            .Where(s => s.Kind is ShapeKind.Redaction or ShapeKind.Image or ShapeKind.Highlight)
+            .Select(s => FormattableString.Invariant($"{s.X1},{s.Y1},{s.X2},{s.Y2},{s.Redaction},{s.Strength},{s.Stroke},{s.HighlightColor},{s.Kind},{s.ImageFile}")));
         if (_image == null || key != _key)
         {
             _image = ImageProcessor.BuildBase(source, doc);

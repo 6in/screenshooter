@@ -7,7 +7,8 @@ using System.Windows.Media.Imaging;
 
 namespace Screenshooter.Capture;
 
-public enum CaptureMode { Region, Window }
+/// <summary>Screen は、カーソルのあるモニター全体を、選ばせずに撮る。</summary>
+public enum CaptureMode { Region, Window, Screen }
 
 /// <param name="Area">選ばれた範囲（物理ピクセル）。</param>
 /// <param name="Window">選ばれたウィンドウ。範囲選択のときは 0。</param>
@@ -44,7 +45,14 @@ public sealed class CaptureOverlay
     /// <param name="cursor">画像に含めるカーソル。</param>
     internal static Task<CaptureResult?> RunAsync(CaptureMode mode, int delaySeconds, ScreenCursor? cursor)
     {
-        var overlay = new CaptureOverlay(ScreenSnapshot.Take(cursor), mode, delaySeconds);
+        var snap = ScreenSnapshot.Take(cursor);
+        if (mode == CaptureMode.Screen)
+        {
+            NativeMethods.GetCursorPos(out var p);
+            var monitor = snap.MonitorAt(p.X, p.Y);
+            return Task.FromResult(snap.Crop(monitor) is { } image ? new CaptureResult(image, null, monitor, IntPtr.Zero) : null);
+        }
+        var overlay = new CaptureOverlay(snap, mode, delaySeconds);
         overlay.Show();
         return overlay._done.Task;
     }

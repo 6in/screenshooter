@@ -6,7 +6,7 @@ using Screenshooter.Services;
 
 namespace Screenshooter.Editing;
 
-public enum Tool { Select, Rectangle, Ellipse, Arrow, Text, Step, Cursor, Redaction, Crop }
+public enum Tool { Select, Rectangle, Ellipse, Arrow, Highlight, Text, Step, Cursor, Redaction, Crop }
 
 /// <summary>画像と図形を表示し、マウスで編集する領域。</summary>
 public sealed class EditorCanvas : FrameworkElement
@@ -194,9 +194,9 @@ public sealed class EditorCanvas : FrameworkElement
     {
         double tol = 5 / ViewScaleX;
         var shapes = _session!.Doc.Shapes;
-        // 描かれる順は、貼り付けた画像、モザイク等、そのほかの図形。手前から探す
+        // 描かれる順は、貼り付けた画像、モザイク等、蛍光ペン、そのほかの図形。手前から探す
         var order = shapes.AsEnumerable().Reverse()
-            .OrderBy(s => s.Kind switch { ShapeKind.Image => 2, ShapeKind.Redaction => 1, _ => 0 }).ToList();
+            .OrderBy(s => s.Kind switch { ShapeKind.Image => 3, ShapeKind.Redaction => 2, ShapeKind.Highlight => 1, _ => 0 }).ToList();
         return order.Find(s => DocumentRenderer.HitTest(s, p, tol, true))
                ?? order.Find(s => DocumentRenderer.HitTest(s, p, tol, false));
     }
@@ -271,6 +271,7 @@ public sealed class EditorCanvas : FrameworkElement
                     Tool.Rectangle => ShapeKind.Rectangle,
                     Tool.Ellipse => ShapeKind.Ellipse,
                     Tool.Arrow => ShapeKind.Arrow,
+                    Tool.Highlight => ShapeKind.Highlight,
                     _ => ShapeKind.Redaction,
                 });
                 _session.Doc.Shapes.Add(s);

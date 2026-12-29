@@ -33,7 +33,7 @@ internal static class UiTest
         // App を使うと本物の起動処理が走り、実際の保存先に触れてしまう
         StartApplication();
         // 起動中のアプリとぶつからないキーにする
-        var settings = new AppSettings { RootFolder = root, RegionHotkey = "Ctrl+Alt+Shift+F23", WindowHotkey = "Ctrl+Alt+Shift+F24" };
+        var settings = new AppSettings { RootFolder = root, RegionHotkey = "Ctrl+Alt+Shift+F23", WindowHotkey = "Ctrl+Alt+Shift+F24", ScreenHotkey = "Ctrl+Alt+Shift+F20" };
         var w = new MainWindow(settings)
         {
             WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false,
@@ -58,7 +58,7 @@ internal static class UiTest
             Check(session.Doc.Shapes.Count == 1 && Math.Abs(session.Doc.Shapes[0].X2 - 250) < 1, "矩形を描けない");
             Shot(w, "selected");
 
-            foreach (var tool in new[] { "Select", "Rectangle", "Arrow", "Text", "Step", "Cursor", "Redaction", "Crop" })
+            foreach (var tool in new[] { "Select", "Rectangle", "Arrow", "Highlight", "Text", "Step", "Cursor", "Redaction", "Crop" })
             {
                 session.Selected = session.Doc.Shapes[0];
                 Pick(tool);
@@ -66,6 +66,20 @@ internal static class UiTest
                 Check(canvas.Tool == Tool.Select && session.Selected == null, tool + ": 画像外クリックで選択に戻らない");
                 Check(session.Doc.Shapes.Count == 1 && session.Doc.Crop == null, tool + ": 画像外クリックで内容が変わった");
             }
+
+            // 蛍光ペン: 色は線の色と別に覚え、太さは出さない
+            Pick("Highlight");
+            var color = (ColorButton)w.FindName("StrokeButton");
+            Check(color.SelectedColor == settings.Style.HighlightColor && color.IsVisible && !((UIElement)w.FindName("PropWidth")).IsVisible, "蛍光ペンの設定が違う");
+            Drag(P(60, 220), P(260, 250));
+            Check(session.Selected is { Kind: ShapeKind.Highlight } pen && Math.Abs(pen.X2 - 260) < 1, "蛍光ペンを描けない");
+            Shot(w, "highlight");
+            Pick("Select");
+            canvas.PointerDown(P(150, 235)); canvas.PointerUp(); Pump();
+            Check(session.Selected?.Kind == ShapeKind.Highlight, "蛍光ペンを選べない");
+            session.Undo();
+            Pick("Rectangle");
+            Check(session.Doc.Shapes.Count == 1 && color.SelectedColor == settings.Style.Stroke, "線の色に戻らない");
 
             Pick("Redaction");
             Drag(outside, P(40, 40));
@@ -748,7 +762,7 @@ internal static class UiTest
         Shot(d, "settings");
         var boxes = Descendants<HotkeyBox>(d).ToList();
         var menus = Descendants<Button>(d).Where(b => b.ContextMenu != null).Select(b => b.ContextMenu!).ToList();
-        Check(boxes.Count == 2 && menus.Count == 2, "ホットキーの欄か候補がない");
+        Check(boxes.Count == 3 && menus.Count == 3 && d.ScreenHotkey == "Shift+PrintScreen", "ホットキーの欄か候補がない");
         menus[1].Items.Cast<MenuItem>().Single(m => (string)m.Header == "Ctrl+Alt+S").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(d.WindowHotkey == "Ctrl+Alt+S" && boxes[1].Value!.Value.IsUsable, "候補から選べない");
 
@@ -849,7 +863,7 @@ internal static class UiTest
 
         var view = (EditorView)w.FindName("Editor");
         var menu = ((Button)w.FindName("TimerButton")).ContextMenu!;
-        Check(menu.Items.OfType<MenuItem>().Count(x => x.Header is string t && t.Contains("秒後")) == 6, "タイマーの候補が足りない");
+        Check(menu.Items.OfType<MenuItem>().Count(x => x.Header is string t && t.Contains("秒後")) == 9, "タイマーの候補が足りない");
         T? Shown<T>() where T : Window => Application.Current.Windows.OfType<T>().FirstOrDefault(x => x.IsVisible);
         void Start(int item, CaptureResult selected)
         {

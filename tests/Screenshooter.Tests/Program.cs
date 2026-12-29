@@ -44,6 +44,8 @@ internal static partial class Program
             Test("曲がった矢印", CurvedArrow);
             Test("カラー絵文字", Emoji);
             Test("白黒化の3モード", GrayModes);
+            Test("蛍光ペンは文字を隠さず、暗い画面でも見える", Highlights);
+            Test("カーソルのある画面全体を撮る", CaptureScreen, true);
             Test("モザイク・ぼかし・塗りつぶしで元の画素が残らない", Redactions);
             Test("縮小してもモザイクの下が透けない", RedactionSurvivesResize);
             Test("トリミングと解除", Crop);
@@ -357,6 +359,56 @@ internal static partial class Program
         d.Gray = GrayMode.All;
         r = Render(src, d);
         Check(IsGray(At(r, 150, 100)) && IsGray(At(r, 20, 50)), "図形も含む");
+    }
+
+    private static void Highlights()
+    {
+        static ShapeItem Pen(double x1, double x2) => new() { Kind = ShapeKind.Highlight, X1 = x1, Y1 = 20, X2 = x2, Y2 = 80, HighlightColor = "#FFFFEB3B" };
+        // 地の色の上に、文字に見立てた縦線を引く
+        static BitmapSource Page(Color paper, Color ink)
+        {
+            var px = Px(Solid(paper));
+            for (int y = 0; y < 120; y++) for (int x = 60; x < 64; x++) { int i = (y * 200 + x) * 4; px[i] = ink.B; px[i + 1] = ink.G; px[i + 2] = ink.R; }
+            return BitmapSource.Create(200, 120, 96, 96, PixelFormats.Bgr32, null, px, 800);
+        }
+        static int Light(Color c) => ImageProcessor.Luminance(c.R, c.G, c.B);
+        var light = Page(Colors.White, Colors.Black);
+        var r = Render(light, Doc(light, Pen(100, 20))); // 右から左へ描いても同じ
+        Check(At(r, 62, 50) == Colors.Black && At(r, 40, 50) is { R: 255, G: > 230, B: < 150 }, $"明るい画面: 文字 {At(r, 62, 50)}、地 {At(r, 40, 50)}");
+        Check(At(r, 19, 50) == Colors.White && At(r, 100, 50) == Colors.White && At(r, 40, 19) == Colors.White && At(r, 40, 80) == Colors.White, "範囲の外が変わった");
+        var night = Color.FromRgb(30, 30, 30);
+        var dark = Page(night, Colors.White);
+        r = Render(dark, Doc(dark, Pen(20, 100)));
+        Check(At(r, 62, 50) == Colors.White && Light(At(r, 40, 50)) is > 90 and < 160, $"暗い画面: 文字 {At(r, 62, 50)}、地 {At(r, 40, 50)}");
+
+        // ほかの図形の下になり、モザイク等で隠したところは隠れたまま
+        var line = Shape(ShapeKind.Rectangle, 20, 40, 100, 60);
+        var hide = Shape(ShapeKind.Redaction, 50, 20, 80, 80);
+        hide.Redaction = RedactionMode.Fill;
+        hide.Stroke = "#FFFFFFFF";
+        r = Render(light, Doc(light, line, hide, Pen(20, 100)));
+        Check(Near(At(r, 30, 40), Red) && At(r, 62, 50) == At(r, 90, 50), "重なりの順が違う");
+        var gray = Doc(light, Pen(20, 100));
+        gray.Gray = GrayMode.All;
+        Check(At(Render(light, gray), 40, 50) is var g && g.R == g.G && g.G == g.B && g.R < 255, "白黒にならないか、見えない");
+
+        // 色を変えると描き直す
+        var pen = Pen(20, 100);
+        var doc = Doc(light, pen);
+        var cache = new BaseImageCache(light);
+        var first = cache.Get(doc);
+        Check(cache.Get(doc) == first, "同じ内容で作り直した");
+        pen.HighlightColor = "#FF43A047";
+        Check(cache.Get(doc) != first, "色の変更が反映されない");
+    }
+
+    private static void CaptureScreen()
+    {
+        var shot = CaptureOverlay.RunAsync(Screenshooter.Capture.CaptureMode.Screen, 0, null);
+        Check(shot.IsCompletedSuccessfully && shot.Result is { Title: null } r && r.Window == IntPtr.Zero, "選ばせずに撮れない");
+        var got = shot.Result!;
+        Check(System.Windows.Forms.Screen.AllScreens.Any(s => s.Bounds.X == got.Area.X && s.Bounds.Y == got.Area.Y && s.Bounds.Width == got.Area.Width && s.Bounds.Height == got.Area.Height)
+              && got.Image.PixelWidth == got.Area.Width && got.Image.PixelHeight == got.Area.Height, "1つのモニターの全体になっていない");
     }
 
     private static void Redactions()

@@ -154,7 +154,7 @@ internal static class IntervalTest
         store.CreateCapture(store.LoadProjects()[0], Program.Noise(), "前からある画像");
         UiTest.StartApplication();
         // 同時に動かすほかのテストや、起動中のアプリとぶつからないキーにする
-        var settings = new AppSettings { RootFolder = root, RegionHotkey = "Ctrl+Alt+Shift+F21", WindowHotkey = "Ctrl+Alt+Shift+F22" };
+        var settings = new AppSettings { RootFolder = root, RegionHotkey = "Ctrl+Alt+Shift+F21", WindowHotkey = "Ctrl+Alt+Shift+F22", ScreenHotkey = "Ctrl+Alt+Shift+F19" };
         var w = new MainWindow(settings) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false };
         try
         {

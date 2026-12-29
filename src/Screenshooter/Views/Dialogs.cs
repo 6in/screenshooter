@@ -169,7 +169,7 @@ public sealed class HotkeyBox : TextBox
     private KeyboardHook? _hook;
 
     private static readonly string[] Presets =
-        ["PrintScreen", "Ctrl+PrintScreen", "Win+Shift+S", "Ctrl+Alt+S", "Ctrl+Alt+W", "Ctrl+Shift+1", "Ctrl+Shift+2"];
+        ["PrintScreen", "Ctrl+PrintScreen", "Shift+PrintScreen", "Win+Shift+S", "Ctrl+Alt+S", "Ctrl+Alt+W", "Ctrl+Shift+1", "Ctrl+Shift+2"];
 
     public Hotkey? Value { get; private set; }
 
@@ -256,18 +256,19 @@ public sealed class HotkeyBox : TextBox
 public sealed class SettingsDialog : DialogBase
 {
     private readonly TextBox _root, _inbox;
-    private readonly HotkeyBox _region, _window;
+    private readonly HotkeyBox _region, _window, _screen;
     private readonly CheckBox _cursor, _tray, _openWith, _sendTo, _agents, _images;
     private readonly ComboBox _evidence = new() { Width = 150, ItemsSource = ExportDialog.EvidenceChoices, Margin = new Thickness(10, 0, 0, 0) };
 
     /// <summary>「撮影」「保存とコピー」「AI 連携」のタブ。</summary>
     internal TabControl Tabs { get; } = new();
-    private const double PageHeight = 380;
+    private const double PageHeight = 440;
     private const int CaptureTab = 0, SaveTab = 1, AgentTab = 2;
 
     public string RootFolder => _root.Text.Trim();
     public string RegionHotkey => _region.Text;
     public string WindowHotkey => _window.Text;
+    public string ScreenHotkey => _screen.Text;
     public bool IncludeCursor => _cursor.IsChecked == true;
     /// <summary>コピーと画像の保存で付ける、撮影情報の帯の位置。</summary>
     public EvidencePosition Evidence { get => (EvidencePosition)Math.Max(0, _evidence.SelectedIndex); internal set => _evidence.SelectedIndex = (int)value; }
@@ -301,6 +302,7 @@ public sealed class SettingsDialog : DialogBase
         _root = new TextBox { Text = s.RootFolder };
         _region = new HotkeyBox(s.RegionHotkey);
         _window = new HotkeyBox(s.WindowHotkey);
+        _screen = new HotkeyBox(s.ScreenHotkey);
         _cursor = new CheckBox { Content = "マウスカーソルを画像に含める", IsChecked = s.IncludeCursor, Margin = new Thickness(0, 22, 0, 0) };
         _tray = new CheckBox { Content = "ウィンドウを閉じても、トレイに常駐してホットキーを使えるようにする", IsChecked = s.CloseToTray, Margin = new Thickness(0, 18, 0, 0) };
         _openWith = new CheckBox { Content = "エクスプローラーの「プログラムから開く」に出す", IsChecked = OpenWithEntry.IsRegistered, Margin = new Thickness(0, 22, 0, 0) };
@@ -356,6 +358,8 @@ public sealed class SettingsDialog : DialogBase
             _region.WithPresets(),
             Label("ウィンドウキャプチャのホットキー", 12),
             _window.WithPresets(),
+            Label("画面全体のキャプチャのホットキー", 12),
+            _screen.WithPresets(),
             Note("Win+Shift+S など Windows が使っているキーも選べます。このアプリの起動中は、Windows 側の機能の代わりに動きます。Win キーを使う場合は、キー入力を監視して判定します（記録はしません）。"),
             _tray,
             _cursor,
@@ -440,9 +444,9 @@ public sealed class SettingsDialog : DialogBase
                 return ShowError(AgentTab, "受け取り用フォルダを使えません: " + ex.Message);
             }
         }
-        if (_region.Value is not { } r || _window.Value is not { } w) return ShowError(CaptureTab, "ホットキーを設定してください。");
-        if (!r.IsUsable || !w.IsUsable) return ShowError(CaptureTab, "ホットキーは PrintScreen、F1～F24、または Ctrl / Alt / Win との組み合わせにしてください。");
-        if (r == w) return ShowError(CaptureTab, "2つのホットキーに同じキーは使えません。");
+        if (_region.Value is not { } r || _window.Value is not { } w || _screen.Value is not { } f) return ShowError(CaptureTab, "ホットキーを設定してください。");
+        if (!r.IsUsable || !w.IsUsable || !f.IsUsable) return ShowError(CaptureTab, "ホットキーは PrintScreen、F1～F24、または Ctrl / Alt / Win との組み合わせにしてください。");
+        if (r == w || r == f || w == f) return ShowError(CaptureTab, "複数のホットキーに同じキーは使えません。");
         return true;
     }
 }

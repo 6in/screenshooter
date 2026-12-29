@@ -13,6 +13,7 @@ public sealed class AppSettings
     public string RootFolder { get; set; } = DefaultRoot;
     public string RegionHotkey { get; set; } = "PrintScreen";
     public string WindowHotkey { get; set; } = "Ctrl+PrintScreen";
+    public string ScreenHotkey { get; set; } = "Shift+PrintScreen";
     /// <summary>マウスカーソルを画像に含める。</summary>
     public bool IncludeCursor { get; set; }
     public bool CloseToTray { get; set; } = true;

@@ -15,6 +15,7 @@
 - **タブの再生は、v0.1.7 で入った。** 見るだけの機能で、ファイルには残らない。渡すためのものは、プロジェクトの出力で作る。
 - **OCR とスクロールキャプチャは作らない、と利用者が決めた。** 文字の読み取りは、つないだ AI に任せる。長いページは、ブラウザー側で撮ってから取り込む。どちらも AI が細部を見られることが前提なので、`get_image` に一部分を大きく見る `region` を付けた。出力より大きくは見せない（縮めて出す画像の、元の細部を見せないため）。
 - **2枚の比較は、XOR ではなく、灰色の下地に違いだけを赤くする方法にした。** XOR は同じ部分が黒くなり、どこの違いかと、変わった文字が読み取れないため。比べるのは必ず `Render()` の結果にする（元画像を比べると、モザイクで隠した内容が漏れる）。
+- **画面全体の撮影と蛍光ペンは、Snipping Tool の代わりに使うために加えた（v0.1.11 の後、未公開）。** 蛍光ペンは、手書きの線ではなく四角にした。文字の行にぴったり合い、後から直せるため。WPF の描画では色を掛け合わせられず、半透明で塗ると文字が薄くなるので、`ImageProcessor` で画像に焼き込む。
 - **設定画面は、v0.1.8 で3つのタブに分けた。** 項目を足すときは `SettingsDialog` の該当するタブに置く。高さは全タブ共通（`PageHeight`）なので、足したら、スクロールせずに収まるかを見る。
 - テストは手元と GitHub Actions の両方で成功している。
 
@@ -42,7 +43,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 |---|---|
 | `src/Screenshooter/App.xaml.cs` | 単一起動、`--tray`、インストーラー用の目印（`Screenshooter-Running`） |
 | `Capture/ScreenSnapshot.cs` | 全モニターの静止画とウィンドウ一覧。隠れたウィンドウは `PrintWindow` で取得 |
-| `Capture/CaptureOverlay.cs` | 範囲・ウィンドウの選択画面 |
+| `Capture/CaptureOverlay.cs` | 範囲・ウィンドウの選択画面。画面全体は、選択画面を出さずに撮る |
 | `Capture/CountdownWindow.cs`, `AreaFrame.cs` | タイマーの残り秒数と、撮影範囲の枠 |
 | `Capture/IntervalRecorder.cs`, `IntervalPanel.cs` | インターバル撮影の繰り返しと、撮影中の表示 |
 | `Capture/ScreenCursor.cs` | 撮影時のカーソルの種類・位置・大きさ |
@@ -52,7 +53,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 | `Editing/EditorView.cs` | スクロール、拡大縮小、文字入力 |
 | `Models/CaptureDocument.cs` | `document.json` の内容。図形は `ShapeItem` 1クラスで全種類を表す |
 | `Models/AppSettings.cs` | 設定 |
-| `Services/ImageProcessor.cs` | 画素の処理。貼り付け画像、白黒化、モザイク等を焼き込む |
+| `Services/ImageProcessor.cs` | 画素の処理。貼り付け画像、白黒化、モザイク等、蛍光ペンを焼き込む |
 | `Services/DocumentRenderer.cs` | 図形の描画と当たり判定。画面表示と画像出力で共通 |
 | `Services/CursorArt.cs` | カーソルの絵。撮影時の描き込みとカーソル図形で共通 |
 | `Services/ColorEmoji.cs` | テキストの絵文字をカラーで描く |

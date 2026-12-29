@@ -91,7 +91,7 @@ internal static class GuideShot
         store.SaveProject(project);
 
         _ = new Application { ThemeMode = ThemeMode.Light, ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        var options = new AppSettings { RootFolder = root, LastProject = project.Name, RegionHotkey = "Ctrl+Alt+Shift+F23", WindowHotkey = "Ctrl+Alt+Shift+F24" };
+        var options = new AppSettings { RootFolder = root, LastProject = project.Name, RegionHotkey = "Ctrl+Alt+Shift+F23", WindowHotkey = "Ctrl+Alt+Shift+F24", ScreenHotkey = "Ctrl+Alt+Shift+F20" };
         var w = new MainWindow(options)
         {
             Width = 1240, Height = 760, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false,
@@ -261,6 +261,22 @@ internal static class GuideShot
             d.Gray = m;
             d.Shapes.Add(new() { Kind = ShapeKind.Rectangle, X1 = 360, Y1 = 378, X2 = 540, Y2 = 456, StrokeWidth = 7 });
         }))));
+
+        // 蛍光ペン: 明るい画面と暗い画面
+        var pages = ImageProcessor.ToBgr32(Draw(900, 220, dc =>
+        {
+            dc.DrawRectangle(B("#F3F5F8"), null, new Rect(0, 0, 900, 220));
+            for (int i = 0; i < 2; i++)
+            {
+                dc.DrawRectangle(B(i == 0 ? "#FFFFFF" : "#1E1E1E"), new Pen(B("#9AA5B3"), 1), new Rect(i * 450 + 10, 10, 430, 200));
+                string[] lines = i == 0 ? ["受付時間は 10:00～17:00 です。", "土曜と日曜は休みです。", "お急ぎの方は電話でご連絡ください。"] : ["ビルドを開始しました…", "エラー: ファイルが見つかりません", "1 個のエラーで終了しました"];
+                for (int n = 0; n < 3; n++) Text(dc, lines[n], i * 450 + 36, 36 + n * 54, 21, i == 0 ? "#222222" : "#E6E6E6");
+            }
+        }));
+        var marked = new CaptureDocument { ImageWidth = 900, ImageHeight = 220 };
+        marked.Shapes.Add(new() { Kind = ShapeKind.Highlight, X1 = 142, Y1 = 34, X2 = 318, Y2 = 68 });
+        marked.Shapes.Add(new() { Kind = ShapeKind.Highlight, X1 = 480, Y1 = 88, X2 = 742, Y2 = 122 });
+        Write(DocumentRenderer.Render(marked, ImageProcessor.BuildBase(pages, marked)), "highlight");
 
         // 撮影情報の帯
         var evidence = new CaptureEntry(project, "x", "", new DateTime(2026, 12, 28, 15, 30, 12)) { Author = "sample" };

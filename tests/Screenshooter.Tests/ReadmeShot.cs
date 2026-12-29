@@ -39,7 +39,7 @@ internal static class ReadmeShot
         store.SaveProject(project);
 
         _ = new Application { ThemeMode = ThemeMode.Light, ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        var w = new MainWindow(new AppSettings { RootFolder = root, LastProject = project.Name, RegionHotkey = "Ctrl+Alt+Shift+F23", WindowHotkey = "Ctrl+Alt+Shift+F24" })
+        var w = new MainWindow(new AppSettings { RootFolder = root, LastProject = project.Name, RegionHotkey = "Ctrl+Alt+Shift+F23", WindowHotkey = "Ctrl+Alt+Shift+F24", ScreenHotkey = "Ctrl+Alt+Shift+F20" })
         {
             Width = 1300, Height = 800, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false,
         };

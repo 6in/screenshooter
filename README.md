@@ -31,8 +31,8 @@ dotnet run --project tests/Screenshooter.Tests -- --guide-shots docs/images/guid
 
 | キー | 操作 |
 |---|---|
-| PrintScreen / Ctrl+PrintScreen | 矩形 / ウィンドウをキャプチャ |
-| V R E A T N P M C | 選択、矩形、楕円、矢印、テキスト、連番、カーソル、モザイク、トリミング |
+| PrintScreen / Ctrl+PrintScreen / Shift+PrintScreen | 矩形 / ウィンドウ / 画面全体をキャプチャ |
+| V R E A H T N P M C | 選択、矩形、楕円、矢印、蛍光ペン、テキスト、連番、カーソル、モザイク、トリミング |
 | 画像の外側をクリック | 選択を解除し、選択ツールに戻る |
 | Ctrl+C / Ctrl+S | 画像をコピー / 画像として保存 |
 | Ctrl+V | クリップボードの画像を、表示中の画像の中に貼り付け |

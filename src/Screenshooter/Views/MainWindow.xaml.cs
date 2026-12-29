@@ -63,7 +63,11 @@ public partial class MainWindow : Window
         Editor.Canvas.ShapeStyle = settings.Style;
         FontBox.ItemsSource = Fonts.SystemFontFamilies.Select(DisplayFontName).Distinct().Order().ToList();
 
-        StrokeButton.Picked += c => ApplyStyle(s => s.Stroke = c ?? s.Stroke);
+        StrokeButton.Picked += c =>
+        {
+            bool highlight = CurrentKind() == ShapeKind.Highlight;
+            ApplyStyle(s => { if (highlight) s.HighlightColor = c ?? s.HighlightColor; else s.Stroke = c ?? s.Stroke; });
+        };
         FillButton.Picked += c => ApplyStyle(s => s.Fill = c);
         Editor.ZoomChanged += UpdateStatusBar;
         Editor.OutsideClicked += () => SelectTool(Tool.Select);
@@ -77,6 +81,7 @@ public partial class MainWindow : Window
         };
         _tray.ContextMenuStrip.Items.Add("矩形キャプチャ", TrayIcon("\uE7A8"), (_, _) => StartCapture(CaptureMode.Region, false));
         _tray.ContextMenuStrip.Items.Add("ウィンドウキャプチャ", TrayIcon("\uE737"), (_, _) => StartCapture(CaptureMode.Window, false));
+        _tray.ContextMenuStrip.Items.Add("画面全体をキャプチャ", TrayIcon("\uE7F4"), (_, _) => StartCapture(CaptureMode.Screen, false, menuOpen: true));
         var timer = new Forms.ToolStripMenuItem("タイマー", TrayIcon("\uE916"));
         foreach (var (text, mode, seconds) in TimerChoices)
         {
@@ -684,11 +689,13 @@ public partial class MainWindow : Window
 
     private void CaptureRegion_Click(object sender, RoutedEventArgs e) => StartCapture(CaptureMode.Region, true);
     private void CaptureWindow_Click(object sender, RoutedEventArgs e) => StartCapture(CaptureMode.Window, true);
+    private void CaptureScreen_Click(object sender, RoutedEventArgs e) => StartCapture(CaptureMode.Screen, true);
 
     private static readonly (string Text, CaptureMode Mode, int Seconds)[] TimerChoices =
     [
         .. new[] { 3, 5, 10 }.Select(s => ($"{s}秒後に矩形キャプチャ", CaptureMode.Region, s)),
         .. new[] { 3, 5, 10 }.Select(s => ($"{s}秒後にウィンドウキャプチャ", CaptureMode.Window, s)),
+        .. new[] { 3, 5, 10 }.Select(s => ($"{s}秒後に画面全体をキャプチャ", CaptureMode.Screen, s)),
     ];
 
     private void Timer_Click(object sender, RoutedEventArgs e)
@@ -701,7 +708,8 @@ public partial class MainWindow : Window
 
     /// <param name="hideSelf">編集画面が写り込まないよう、撮影の間だけ隠すか。</param>
     /// <param name="delaySeconds">範囲を選んでから撮影するまでの秒数。待つ間に、撮りたい画面の準備ができる。</param>
-    private async void StartCapture(CaptureMode mode, bool hideSelf, int delaySeconds = 0)
+    /// <param name="menuOpen">トレイのメニューから始めたか。メニューが写り込まないよう、消えるのを待つ。</param>
+    private async void StartCapture(CaptureMode mode, bool hideSelf, int delaySeconds = 0, bool menuOpen = false)
     {
         if (_recorder != null)
         {
@@ -730,6 +738,7 @@ public partial class MainWindow : Window
                 Hide();
                 await Task.Delay(250); // 画面から消えるのを待つ
             }
+            else if (menuOpen) await Task.Delay(250);
             var result = await SelectArea(mode, delaySeconds);
             if (result != null && delaySeconds > 0) result = await CaptureLater(result, delaySeconds);
             if (result == null) return;
@@ -802,12 +811,14 @@ public partial class MainWindow : Window
         }
         Add(1, _settings.RegionHotkey, CaptureMode.Region);
         Add(2, _settings.WindowHotkey, CaptureMode.Window);
+        Add(3, _settings.ScreenHotkey, CaptureMode.Screen);
 
         RegionButton.ToolTip = $"矩形キャプチャ ({_settings.RegionHotkey})　範囲を選んで撮る";
         WindowButton.ToolTip = $"ウィンドウキャプチャ ({_settings.WindowHotkey})　ウィンドウを選んで撮る";
-        EmptyHint.Text = $"{_settings.RegionHotkey} で矩形、{_settings.WindowHotkey} でウィンドウをキャプチャします。\n画像ファイルをここにドロップしても追加できます。\n左の一覧から、以前の画像も開けます。";
+        ScreenButton.ToolTip = $"画面全体をキャプチャ ({_settings.ScreenHotkey})　カーソルのある画面を、すぐに撮る";
+        EmptyHint.Text = $"{_settings.RegionHotkey} で矩形、{_settings.WindowHotkey} でウィンドウ、{_settings.ScreenHotkey} で画面全体をキャプチャします。\n画像ファイルをここにドロップしても追加できます。\n左の一覧から、以前の画像も開けます。";
 
-        bool usesPrintScreen = _settings.RegionHotkey.Contains("PrintScreen") || _settings.WindowHotkey.Contains("PrintScreen");
+        bool usesPrintScreen = _settings.RegionHotkey.Contains("PrintScreen") || _settings.WindowHotkey.Contains("PrintScreen") || _settings.ScreenHotkey == "PrintScreen";
         if (failed.Count > 0)
             NoticeText.Text = $"ホットキー {string.Join("、", failed)} は、ほかのアプリが使用中のため登録できませんでした。右上の設定から別のキーに変更できます。";
         else if (usesPrintScreen && !_settings.HidePrintScreenNotice && !HotkeyService.IsSnippingToolKeyDisabled())
@@ -835,6 +846,7 @@ public partial class MainWindow : Window
             if (d.ShowDialog() != true) return;
             _settings.RegionHotkey = d.RegionHotkey;
             _settings.WindowHotkey = d.WindowHotkey;
+            _settings.ScreenHotkey = d.ScreenHotkey;
             _settings.IncludeCursor = d.IncludeCursor;
             _settings.Evidence = d.Evidence;
             _settings.CloseToTray = d.CloseToTray;
@@ -1047,21 +1059,26 @@ public partial class MainWindow : Window
         ZoomButton.Content = _current == null ? "" : $"{Editor.Canvas.Zoom * 100:0}%";
     }
 
-    /// <summary>選択中の図形、なければ選択中のツールに合う設定だけを表示する。</summary>
-    private void UpdateProperties()
-    {
-        var selected = _current?.Selected;
-        ShapeKind? kind = selected?.Kind ?? Editor.Canvas.Tool switch
+    /// <summary>設定を変える対象。選択中の図形、なければ選択中のツールで描く図形の種類。</summary>
+    private ShapeKind? CurrentKind() =>
+        _current?.Selected?.Kind ?? Editor.Canvas.Tool switch
         {
             Tool.Rectangle => ShapeKind.Rectangle,
             Tool.Ellipse => ShapeKind.Ellipse,
             Tool.Arrow => ShapeKind.Arrow,
+            Tool.Highlight => ShapeKind.Highlight,
             Tool.Text => ShapeKind.Text,
             Tool.Step => ShapeKind.Step,
             Tool.Cursor => ShapeKind.Cursor,
             Tool.Redaction => ShapeKind.Redaction,
             _ => null,
         };
+
+    /// <summary>選択中の図形、なければ選択中のツールに合う設定だけを表示する。</summary>
+    private void UpdateProperties()
+    {
+        var selected = _current?.Selected;
+        var kind = CurrentKind();
         var v = selected ?? _settings.Style;
 
         static void Show(UIElement e, bool visible) => e.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
@@ -1084,7 +1101,7 @@ public partial class MainWindow : Window
         RedactionBox.SelectedIndex = (int)v.Redaction;
         StrengthSlider.Value = v.Strength;
         StrengthText.Text = v.Strength.ToString();
-        StrokeButton.SelectedColor = v.Stroke;
+        StrokeButton.SelectedColor = kind == ShapeKind.Highlight ? v.HighlightColor : v.Stroke;
         FillButton.SelectedColor = v.Fill;
         WidthSlider.Value = v.StrokeWidth;
         WidthText.Text = $"{v.StrokeWidth:0}";
@@ -1149,6 +1166,7 @@ public partial class MainWindow : Window
             case Key.R: SelectTool(Tool.Rectangle); return true;
             case Key.E: SelectTool(Tool.Ellipse); return true;
             case Key.A: SelectTool(Tool.Arrow); return true;
+            case Key.H: SelectTool(Tool.Highlight); return true;
             case Key.T: SelectTool(Tool.Text); return true;
             case Key.N: SelectTool(Tool.Step); return true;
             case Key.P: SelectTool(Tool.Cursor); return true;

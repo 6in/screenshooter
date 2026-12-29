@@ -26,10 +26,10 @@ internal static class AgentToolList
         """;
 
     private const string ShapeFields = """
-        "x": { "type": "number", "description": "rectangle / ellipse / text は左端、step は中心" },
-        "y": { "type": "number", "description": "rectangle / ellipse / text は上端、step は中心" },
-        "width": { "type": "number", "description": "rectangle / ellipse の幅" },
-        "height": { "type": "number", "description": "rectangle / ellipse の高さ" },
+        "x": { "type": "number", "description": "rectangle / ellipse / highlight / text は左端、step は中心" },
+        "y": { "type": "number", "description": "rectangle / ellipse / highlight / text は上端、step は中心" },
+        "width": { "type": "number", "description": "rectangle / ellipse / highlight の幅" },
+        "height": { "type": "number", "description": "rectangle / ellipse / highlight の高さ" },
         "x1": { "type": "number", "description": "arrow の始点" },
         "y1": { "type": "number", "description": "arrow の始点" },
         "x2": { "type": "number", "description": "arrow の先端（指す位置）" },
@@ -38,7 +38,7 @@ internal static class AgentToolList
         "viaY": { "type": "number" },
         "text": { "type": "string", "maxLength": 1000, "description": "text の文字。改行できる" },
         "size": { "type": "number", "minimum": 8, "maximum": 300, "description": "text / step の文字の大きさ" },
-        "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "線や文字の色。#RRGGBB" },
+        "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "線や文字、highlight の色。#RRGGBB" },
         "fill": { "type": "string", "pattern": "^(#[0-9A-Fa-f]{6}|none)$", "description": "rectangle / ellipse の塗り、text の背景。none で塗らない" },
         "strokeWidth": { "type": "number", "minimum": 1, "maximum": 60, "description": "rectangle / ellipse / arrow の線の太さ" }
         """;
@@ -78,12 +78,12 @@ internal static class AgentToolList
                 "overwrite": { "type": "boolean", "description": "すでにある説明を書き換えるときは true。利用者が書き直しを頼んだときだけ使う" } } },
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false } },
           { "name": "add_shapes", "title": "図形を描く",
-            "description": "画像に図形を描き、反映後の画像を返す。step は丸い番号で、番号は自動で付く。文字や大事な部分を隠さない位置に置く。arrow の先端は、指す部品の中心ではなく縁に合わせると、文字に重ならない。",
+            "description": "画像に図形を描き、反映後の画像を返す。step は丸い番号で、番号は自動で付く。highlight は蛍光ペンで、下の文字は読めるまま残る。文字の行を囲むように置く。文字や大事な部分を隠さない位置に置く。arrow の先端は、指す部品の中心ではなく縁に合わせると、文字に重ならない。",
             "inputSchema": { "type": "object", "additionalProperties": false, "required": ["project", "image", "view", "shapes"],
               "properties": { {{Target}}, {{View}},
                 "shapes": { "type": "array", "minItems": 1, "maxItems": 50,
                   "items": { "type": "object", "additionalProperties": false, "required": ["type"],
-                    "properties": { "type": { "type": "string", "enum": ["rectangle", "ellipse", "arrow", "text", "step"] }, {{ShapeFields}} } } } } },
+                    "properties": { "type": { "type": "string", "enum": ["rectangle", "ellipse", "arrow", "highlight", "text", "step"] }, {{ShapeFields}} } } } } },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false } },
           { "name": "update_shape", "title": "図形を直す",
             "description": "AI が描いた図形の位置や見た目を変え、反映後の画像を返す。指定した項目だけを変える。",

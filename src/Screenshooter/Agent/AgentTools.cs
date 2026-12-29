@@ -218,14 +218,15 @@ internal sealed partial class AgentTools(IAgentHost host)
                     "rectangle" => ShapeKind.Rectangle,
                     "ellipse" => ShapeKind.Ellipse,
                     "arrow" => ShapeKind.Arrow,
+                    "highlight" => ShapeKind.Highlight,
                     "text" => ShapeKind.Text,
                     "step" => ShapeKind.Step,
-                    _ => throw new AgentException("type は rectangle、ellipse、arrow、text、step のどれかにしてください。"),
+                    _ => throw new AgentException("type は rectangle、ellipse、arrow、highlight、text、step のどれかにしてください。"),
                 };
                 var style = host.AgentStyle;
                 var x = new ShapeItem
                 {
-                    Kind = kind, ByAi = true, Stroke = style.Stroke, StrokeWidth = style.StrokeWidth, FontFamily = style.FontFamily, FontSize = style.FontSize,
+                    Kind = kind, ByAi = true, Stroke = style.Stroke, HighlightColor = style.HighlightColor, StrokeWidth = style.StrokeWidth, FontFamily = style.FontFamily, FontSize = style.FontSize,
                     Number = kind == ShapeKind.Step ? number++ : 0,
                 };
                 view.Apply(x, a, true);
@@ -422,9 +423,9 @@ internal sealed partial class AgentTools(IAgentHost host)
                     break;
             }
             if (!own) return o;
-            o["color"] = "#" + s.Stroke[^6..];
+            o["color"] = "#" + (s.Kind == ShapeKind.Highlight ? s.HighlightColor : s.Stroke)[^6..];
             if (s.Kind is ShapeKind.Text or ShapeKind.Step) o["size"] = R(s.FontSize / Scale);
-            else o["strokeWidth"] = R(s.StrokeWidth / Scale);
+            else if (s.Kind != ShapeKind.Highlight) o["strokeWidth"] = R(s.StrokeWidth / Scale);
             return o;
         }
 
@@ -435,6 +436,7 @@ internal sealed partial class AgentTools(IAgentHost host)
             var allowed = s.Kind switch
             {
                 ShapeKind.Rectangle or ShapeKind.Ellipse => "x y width height color fill strokeWidth",
+                ShapeKind.Highlight => "x y width height color",
                 ShapeKind.Arrow => "x1 y1 x2 y2 viaX viaY color strokeWidth",
                 ShapeKind.Text => "x y text size color fill",
                 _ => "x y size color",
@@ -454,7 +456,7 @@ internal sealed partial class AgentTools(IAgentHost host)
 
             switch (s.Kind)
             {
-                case ShapeKind.Rectangle or ShapeKind.Ellipse:
+                case ShapeKind.Rectangle or ShapeKind.Ellipse or ShapeKind.Highlight:
                     var b = s.Box;
                     double x = Position("x", ViewX(b.X), Width), y = Position("y", ViewY(b.Y), Height);
                     double w = Position("width", b.Width / ScaleX, Width), h = Position("height", b.Height / ScaleY, Height);
@@ -487,7 +489,11 @@ internal sealed partial class AgentTools(IAgentHost host)
             }
             if (a["size"] != null) s.FontSize = Ranged("size", 8, 300) * Scale;
             if (a["strokeWidth"] != null) s.StrokeWidth = Ranged("strokeWidth", 1, 60) * Scale;
-            if (Text(a, "color") is { } color) s.Stroke = Opaque(color);
+            if (Text(a, "color") is { } color)
+            {
+                if (s.Kind == ShapeKind.Highlight) s.HighlightColor = Opaque(color);
+                else s.Stroke = Opaque(color);
+            }
             if (Text(a, "fill") is { } fill) s.Fill = fill == "none" ? null : Opaque(fill);
         }
 

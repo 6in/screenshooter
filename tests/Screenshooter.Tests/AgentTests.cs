@@ -234,6 +234,14 @@ internal static partial class Program
         Same(0, "x", 100); Same(0, "y", 200); Same(0, "width", 300); Same(0, "height", 100); Same(0, "strokeWidth", 4);
         Same(1, "x2", 700); Same(1, "y2", 400); Same(2, "viaX", 300); Same(2, "viaY", 600); Same(3, "x", 1000); Same(3, "size", 30); Same(5, "y", 600);
 
+        // 蛍光ペン: 色を指定でき、線の太さは受け付けない
+        var marked = call("add_shapes", $"\"view\":\"{view}\",\"shapes\":[{{\"type\":\"highlight\",\"x\":600,\"y\":600,\"width\":200,\"height\":40,\"color\":\"#00FF00\"}}]");
+        var mark = Info(marked)["shapes"]!.AsArray()[6]!;
+        Check((string)mark["type"]! == "highlight" && (string)mark["color"]! == "#00FF00" && Math.Abs((double)mark["width"]! - 200) <= 0.1 && mark["strokeWidth"] == null, "蛍光ペンの一覧が違う: " + mark);
+        Check(At(Picture(marked), 700, 620) is { G: 255, R: < 200 } && Near(At(Picture(marked), 700, 660), Colors.White), "蛍光ペンが頼んだ位置にない");
+        session.Undo();
+        Check(IsError(call("add_shapes", $"\"view\":\"{view}\",\"shapes\":[{{\"type\":\"highlight\",\"x\":1,\"y\":1,\"width\":9,\"height\":9,\"strokeWidth\":3}}]")) && session.Doc.Shapes.Count == 6, "蛍光ペンに線の太さを指定できる");
+
         // 一部だけの修正、元に戻す
         var id = shapes[0].Id;
         told = Info(call("update_shape", $"\"view\":\"{view}\",\"shape\":\"{id}\",\"x\":150"))["shapes"]!.AsArray();
