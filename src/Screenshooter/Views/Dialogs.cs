@@ -257,13 +257,17 @@ public sealed class SettingsDialog : DialogBase
 {
     private readonly TextBox _root, _inbox;
     private readonly HotkeyBox _region, _window, _screen;
+    private readonly CheckBox _watermark = new() { Content = "コピーと保存に透かしを入れる" };
+    private readonly ComboBox _watermarkText = new() { Width = 260, IsEditable = true, IsTextSearchEnabled = false, ItemsSource = new[] { "社外秘", "関係者外秘", "取扱注意", "Confidential", "Internal Use Only", "DRAFT" } };
+    private readonly ColorButton _watermarkColor = new();
+    private readonly ComboBox _watermarkStrength = new() { Width = 110, ItemsSource = new[] { "薄い", "ふつう", "濃い" } }; // WatermarkStrength の順
     private readonly CheckBox _cursor, _tray, _openWith, _sendTo, _agents, _images;
     private readonly ComboBox _evidence = new() { Width = 150, ItemsSource = ExportDialog.EvidenceChoices, Margin = new Thickness(10, 0, 0, 0) };
 
-    /// <summary>「撮影」「保存とコピー」「AI 連携」のタブ。</summary>
+    /// <summary>「撮影」「保存とコピー」「透かし」「AI 連携」のタブ。</summary>
     internal TabControl Tabs { get; } = new();
     private const double PageHeight = 440;
-    private const int CaptureTab = 0, SaveTab = 1, AgentTab = 2;
+    private const int CaptureTab = 0, SaveTab = 1, WatermarkTab = 2, AgentTab = 3;
 
     public string RootFolder => _root.Text.Trim();
     public string RegionHotkey => _region.Text;
@@ -272,6 +276,10 @@ public sealed class SettingsDialog : DialogBase
     public bool IncludeCursor => _cursor.IsChecked == true;
     /// <summary>コピーと画像の保存で付ける、撮影情報の帯の位置。</summary>
     public EvidencePosition Evidence { get => (EvidencePosition)Math.Max(0, _evidence.SelectedIndex); internal set => _evidence.SelectedIndex = (int)value; }
+    public bool AddWatermark { get => _watermark.IsChecked == true; internal set => _watermark.IsChecked = value; }
+    public string WatermarkText { get => _watermarkText.Text.Trim(); internal set => _watermarkText.Text = value; }
+    public string WatermarkColor { get => _watermarkColor.SelectedColor ?? "#FF808080"; internal set => _watermarkColor.SelectedColor = value; }
+    public WatermarkStrength WatermarkStrength { get => (WatermarkStrength)Math.Max(0, _watermarkStrength.SelectedIndex); internal set => _watermarkStrength.SelectedIndex = (int)value; }
     public bool CloseToTray => _tray.IsChecked == true;
     /// <summary>エクスプローラーの「プログラムから開く」に出す。</summary>
     public bool OpenWith => _openWith.IsChecked == true;
@@ -381,6 +389,34 @@ public sealed class SettingsDialog : DialogBase
             _sendTo,
             Note("画像ファイルを右クリックして Screenshooter を選ぶと、選択中のプロジェクトに追加します。元のファイルと、画像を開く既定のアプリは変わりません。「送る」は、Windows 11 では「その他のオプションを確認」の中にあります。"));
 
+        (AddWatermark, WatermarkText, WatermarkColor, WatermarkStrength) = (s.AddWatermark, s.WatermarkText, s.WatermarkColor, s.WatermarkStrength);
+        System.Windows.Automation.AutomationProperties.SetName(_watermarkText, "透かしの文言");
+        System.Windows.Automation.AutomationProperties.SetName(_watermarkColor, "透かしの色");
+        System.Windows.Automation.AutomationProperties.SetName(_watermarkStrength, "透かしの濃さ");
+        var preview = new Image { Width = PreviewWidth, Height = PreviewHeight, Stretch = System.Windows.Media.Stretch.Fill };
+        void UpdatePreview() => preview.Source = new System.Windows.Media.Imaging.CroppedBitmap(
+            Watermark.Add(PreviewPage(), WatermarkText, WatermarkColor, WatermarkStrength), new Int32Rect(0, PreviewHeight, PreviewWidth * 2, PreviewHeight * 2));
+        _watermarkText.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdatePreview()));
+        _watermarkColor.Picked += _ => UpdatePreview();
+        _watermarkStrength.SelectionChanged += (_, _) => UpdatePreview();
+        UpdatePreview();
+        static StackPanel Field(string label, FrameworkElement input, double left)
+        {
+            input.HorizontalAlignment = HorizontalAlignment.Left;
+            return new StackPanel { Margin = new Thickness(left, 0, 0, 0), Children = { Label(label), input } };
+        }
+        AddTab("透かし",
+            _watermark,
+            Note("プロジェクトの出力で入れるかどうかは、出力の画面で選びます。文言、色、濃さは共通です。"),
+            new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0),
+                Children = { Field("文言", _watermarkText, 0), Field("色", _watermarkColor, 14), Field("濃さ", _watermarkStrength, 14) },
+            },
+            Label("見本", 14),
+            new Border { BorderBrush = System.Windows.Media.Brushes.LightGray, BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, Child = preview },
+            Note("透かしは、取り扱いに注意してもらうための表示です。コピーや持ち出しは防げません。見せたくない内容は「塗りつぶし」で隠してください。"));
+
         AddTab("AI 連携",
             _agents,
             Note("AI が使えるのは、プロジェクトの「…」で「AI に公開」を選んだプロジェクトだけです。"),
@@ -398,6 +434,31 @@ public sealed class SettingsDialog : DialogBase
             },
             copied);
         Body.Children.Add(Tabs);
+    }
+
+    private const int PreviewWidth = 440, PreviewHeight = 150;
+
+    /// <summary>透かしの見え方を確かめる見本。左は白い画面、右は暗い画面。2倍の大きさで作り、縦は中央の半分だけを見せる（透かしの文字を読める大きさにするため）。</summary>
+    private static System.Windows.Media.Imaging.BitmapSource PreviewPage()
+    {
+        const int scale = 2;
+        var visual = new System.Windows.Media.DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.PushTransform(new System.Windows.Media.ScaleTransform(scale, scale));
+            for (int i = 0; i < 2; i++)
+            {
+                var (paper, ink) = i == 0 ? ("#FFFFFF", "#303030") : ("#252830", "#E6E6E6");
+                System.Windows.Media.Brush Brush(string color) => new System.Windows.Media.SolidColorBrush(DocumentRenderer.ParseColor(color));
+                dc.DrawRectangle(Brush(paper), null, new Rect(i * PreviewWidth / 2, 0, PreviewWidth / 2, PreviewHeight * 2));
+                for (int n = 0; n < 4; n++)
+                    dc.DrawText(new System.Windows.Media.FormattedText("画面の文字の見本です。", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                        new System.Windows.Media.Typeface("Yu Gothic UI"), 13, Brush(ink), 1), new Point(i * PreviewWidth / 2 + 16, PreviewHeight / 2 + 16 + n * 32));
+            }
+        }
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(PreviewWidth * scale, PreviewHeight * 2 * scale, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        image.Render(visual);
+        return image;
     }
 
     /// <summary>タブを足す。切り替えてもウィンドウの大きさが変わらないよう、中身の高さはどのタブも同じにする。</summary>
@@ -431,6 +492,7 @@ public sealed class SettingsDialog : DialogBase
         {
             return ShowError(SaveTab, "保存先を作成できません: " + ex.Message);
         }
+        if (WatermarkText.Length is 0 or > Watermark.MaxLength) return ShowError(WatermarkTab, $"透かしの文言は、1～{Watermark.MaxLength}文字で入力してください。");
         if (AllowAgents && AllowAgentImages)
         {
             if (!Path.IsPathFullyQualified(AgentInbox)) return ShowError(AgentTab, "受け取り用フォルダは C:\\... のような完全なパスで指定してください。");

@@ -23,11 +23,12 @@ public sealed class ExportItem(CaptureEntry entry, bool included)
 public sealed class ExportDialog : DialogBase
 {
     private readonly Project _project;
+    private readonly AppSettings _settings;
     private readonly Func<CaptureEntry, BitmapSource> _render;
     private readonly TextBox _heading, _folder;
     private static readonly double[] SecondChoices = [0.5, 1, 1.5, 2, 3, 5, 10];
 
-    private readonly CheckBox _html, _markdown, _slideshow, _gif, _open;
+    private readonly CheckBox _html, _markdown, _slideshow, _gif, _open, _watermark;
     private readonly ComboBox _seconds = new() { Width = 96 };
     private readonly ComboBox _evidence = new() { Width = 150, ItemsSource = EvidenceChoices };
     private readonly TextBlock _count = new() { VerticalAlignment = VerticalAlignment.Center };
@@ -49,6 +50,7 @@ public sealed class ExportDialog : DialogBase
     public bool Gif { get => _gif.IsChecked == true; internal set => _gif.IsChecked = value; }
     public double Seconds => SecondChoices[Math.Max(0, _seconds.SelectedIndex)];
     public EvidencePosition Evidence { get => (EvidencePosition)Math.Max(0, _evidence.SelectedIndex); internal set => _evidence.SelectedIndex = (int)value; }
+    public bool AddWatermark { get => _watermark.IsChecked == true; internal set => _watermark.IsChecked = value; }
     public bool OpenAfter => _open.IsChecked == true;
 
     /// <summary>出力したフォルダ。終わっていなければ null。</summary>
@@ -60,6 +62,7 @@ public sealed class ExportDialog : DialogBase
     {
         _project = project;
         _render = render;
+        _settings = settings;
         Items = [.. entries.Select(e => new ExportItem(e, !project.Data.OutputExcluded.Contains(e.Id)))];
 
         _heading = new TextBox { Text = project.Data.OutputHeading ?? project.Name, MaxLength = 200 };
@@ -79,7 +82,7 @@ public sealed class ExportDialog : DialogBase
 
         List = new ListBox
         {
-            ItemsSource = Items, Height = Math.Clamp(SystemParameters.WorkArea.Height - 650, 120, 268), HorizontalContentAlignment = HorizontalAlignment.Stretch, ItemTemplate = ItemTemplate(),
+            ItemsSource = Items, Height = Math.Clamp(SystemParameters.WorkArea.Height - 685, 120, 268), HorizontalContentAlignment = HorizontalAlignment.Stretch, ItemTemplate = ItemTemplate(),
         };
         ScrollViewer.SetHorizontalScrollBarVisibility(List, ScrollBarVisibility.Disabled);
         List.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((_, _) => UpdateCount()));
@@ -114,6 +117,17 @@ public sealed class ExportDialog : DialogBase
             {
                 new TextBlock { Text = "撮影情報", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _evidence,
                 new TextBlock { Text = "日時とユーザー名を画像の外側に付ける", FontSize = 12, Foreground = System.Windows.Media.Brushes.DimGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) },
+            },
+        });
+
+        _watermark = new CheckBox { Content = $"透かしを入れる（{settings.WatermarkText}）", IsChecked = settings.ExportWatermark ?? settings.AddWatermark };
+        Body.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0),
+            Children =
+            {
+                _watermark,
+                new TextBlock { Text = "文言と色は、設定の「透かし」で変える", FontSize = 12, Foreground = System.Windows.Media.Brushes.DimGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) },
             },
         });
 
@@ -163,13 +177,19 @@ public sealed class ExportDialog : DialogBase
         using var cancel = _running = new CancellationTokenSource();
         Body.IsEnabled = OkButton.IsEnabled = false;
         var request = new ExportRequest(_project.Name, Heading.Length > 0 ? Heading : _project.Name, entries, Folder, Html, Markdown, Slideshow, Gif, Seconds);
-        var evidence = Evidence;
+        var (evidence, watermark) = (Evidence, AddWatermark);
+        BitmapSource Render(CaptureEntry x)
+        {
+            var image = _render(x);
+            if (watermark) image = Watermark.Add(image, _settings.WatermarkText, _settings.WatermarkColor, _settings.WatermarkStrength);
+            return EvidenceBand.Add(image, x, evidence);
+        }
         (_progress.Maximum, _progress.Value, _progress.Visibility) = (request.Steps, 0, Visibility.Visible);
         try
         {
             await Dispatcher.Yield(DispatcherPriority.Background); // 進み具合を表示してから始める
             Directory.CreateDirectory(Folder);
-            Result = await ProjectExporter.ExportAsync(request, x => EvidenceBand.Add(_render(x), x, evidence), new Progress<int>(n => _progress.Value = n), cancel.Token);
+            Result = await ProjectExporter.ExportAsync(request, Render, new Progress<int>(n => _progress.Value = n), cancel.Token);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) // 待たずに呼ばれるので、どの失敗もここで知らせる
@@ -198,6 +218,7 @@ public sealed class ExportDialog : DialogBase
         settings.ExportSeconds = Seconds;
         settings.OpenAfterExport = OpenAfter;
         settings.ExportEvidence = Evidence;
+        settings.ExportWatermark = AddWatermark;
         settings.LastProjectExportFolder = Folder;
     }
 

@@ -1,13 +1,60 @@
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Screenshooter.Models;
 using Screenshooter.Services;
 
 namespace Screenshooter.Tests;
 
-/// <summary>日時とユーザー名の帯。</summary>
+/// <summary>日時とユーザー名の帯と、透かし。</summary>
 internal static partial class Program
 {
+    private static void Watermarks()
+    {
+        var dir = Environment.GetEnvironmentVariable("SCREENSHOOTER_UI_SHOT");
+        static double Changed(BitmapSource a, BitmapSource b)
+        {
+            byte[] x = Px(a), y = Px(b);
+            int n = 0;
+            for (int i = 0; i < x.Length; i += 4) if (Math.Abs(x[i] - y[i]) + Math.Abs(x[i + 1] - y[i + 1]) + Math.Abs(x[i + 2] - y[i + 2]) > 6) n++;
+            return n / (x.Length / 4.0);
+        }
+        const string gray = "#FF808080";
+        foreach (var (w, h) in new[] { (40, 30), (400, 200), (1920, 1080), (900, 6000), (3000, 300) })
+            foreach (var text in new[] { "社外秘", "Internal Use Only", new string("長"[0], Watermark.MaxLength) })
+                foreach (var paper in new[] { Colors.White, Color.FromRgb(0x20, 0x22, 0x28) })
+                {
+                    var image = Solid(paper, w, h);
+                    var r = Watermark.Add(image, text, gray, WatermarkStrength.Normal);
+                    Check(r.PixelWidth == w && r.PixelHeight == h, "大きさが変わった");
+                    double all = Changed(image, r);
+                    Check(all is > 0.01 and < 0.35, $"文字の量が違う: {w}x{h} {text} {all:0.000}");
+                    // どの4分の1を切り取っても、文字が残る
+                    if (Math.Min(w, h) < 200 || text.Length > 20) continue;
+                    foreach (var (x, y) in new[] { (0, 0), (w / 2, 0), (0, h / 2), (w / 2, h / 2) })
+                    {
+                        var part = new Int32Rect(x, y, w / 2, h / 2);
+                        Check(Changed(new CroppedBitmap(image, part), new CroppedBitmap(r, part)) > 0.01, $"文字のない部分がある: {w}x{h} {text} ({x},{y})");
+                    }
+                }
+
+        // 濃さと色。文字のない画素は変わらない
+        var white = Solid(Colors.White, 600, 400);
+        int last = 256;
+        foreach (var strength in Enum.GetValues<WatermarkStrength>())
+        {
+            int dark = Px(Watermark.Add(white, "社外秘", gray, strength)).Where((_, i) => i % 4 != 3).Min();
+            Check(dark < last - 10 && dark > 150, $"濃さが違う: {strength} {dark}");
+            last = dark;
+        }
+        var red = Px(Watermark.Add(white, "社外秘", "#FFE53935", WatermarkStrength.Strong));
+        Check(Enumerable.Range(0, red.Length / 4).All(i => red[i * 4 + 2] >= red[i * 4]) && red.Where((_, i) => i % 4 == 0).Min() < 190, "色が違う");
+        var noise = Noise(600, 400);
+        Check(Changed(noise, Watermark.Add(noise, "社外秘", gray, WatermarkStrength.Strong)) is > 0.01 and < 0.35, "文字のないところの画素が変わった");
+        Check(ReferenceEquals(Watermark.Add(noise, "  ", gray, WatermarkStrength.Strong), noise), "文言がないのに画像が変わる");
+        if (dir is { Length: > 0 }) ImageFiles.SavePng(Watermark.Add(Solid(Colors.White, 1920, 1080), "社外秘", gray, WatermarkStrength.Normal), Path.Combine(Directory.CreateDirectory(dir).FullName, "watermark.png"));
+    }
+
     private static void Evidence()
     {
         var user = ProjectStore.CurrentUser;

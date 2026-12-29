@@ -16,7 +16,8 @@
 - **OCR とスクロールキャプチャは作らない、と利用者が決めた。** 文字の読み取りは、つないだ AI に任せる。長いページは、ブラウザー側で撮ってから取り込む。どちらも AI が細部を見られることが前提なので、`get_image` に一部分を大きく見る `region` を付けた。出力より大きくは見せない（縮めて出す画像の、元の細部を見せないため）。
 - **2枚の比較は、XOR ではなく、灰色の下地に違いだけを赤くする方法にした。** XOR は同じ部分が黒くなり、どこの違いかと、変わった文字が読み取れないため。比べるのは必ず `Render()` の結果にする（元画像を比べると、モザイクで隠した内容が漏れる）。
 - **画面全体の撮影と蛍光ペンは、Snipping Tool の代わりに使うために加えた（v0.1.12）。** 蛍光ペンは、手書きの線ではなく四角にした。文字の行にぴったり合い、後から直せるため。WPF の描画では色を掛け合わせられず、半透明で塗ると文字が薄くなるので、`ImageProcessor` で画像に焼き込む。
-- **設定画面は、v0.1.8 で3つのタブに分けた。** 項目を足すときは `SettingsDialog` の該当するタブに置く。高さは全タブ共通（`PageHeight`）なので、足したら、スクロールせずに収まるかを見る。
+- **透かしは、撮影情報の帯と同じく、渡す直前の画像に付ける（v0.1.12 の後、未公開）。** `Render()` の結果に透かし、帯の順で付ける。2枚の比較と AI に渡す画像は `Render()` をそのまま使うので、透かしは入らない。
+- **設定画面は、v0.1.8 でタブに分けた（今は4つ）。** 項目を足すときは `SettingsDialog` の該当するタブに置く。高さは全タブ共通（`PageHeight`）なので、足したら、スクロールせずに収まるかを見る。
 - テストは手元と GitHub Actions の両方で成功している。
 
 ## 2. 作業を始める
@@ -59,6 +60,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 | `Services/ColorEmoji.cs` | テキストの絵文字をカラーで描く |
 | `Services/ProjectStore.cs`, `ExportService.cs` | フォルダの読み書き / 画像出力とクリップボード |
 | `Services/ProjectExporter.cs`, `Slideshow.cs`, `AnimatedGif.cs` | プロジェクトの出力。HTML と Markdown / スライドショー / GIF |
+| `Services/Watermark.cs` | 透かし。`EvidenceBand` と同じ場面で、帯より先に付ける |
 | `Services/EvidenceBand.cs` | 撮影情報の帯。コピー、保存、プロジェクトの出力の直前に付ける |
 | `Services/IntervalSession.cs`, `ShotComparer.cs` | インターバル撮影の一時フォルダ / 重複の判定 |
 | `Views/IntervalDialog.cs`, `IntervalReviewDialog.cs`, `MainWindow.Interval.cs` | インターバル撮影を始める画面 / 選ぶ画面 / 全体の流れ |
@@ -124,7 +126,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 
 ## 6. テスト
 
-`Program.cs` が順に実行し、失敗があれば終了コード 1 を返す。追加は `Test("名前", メソッド)` を1行足す。プロジェクトの出力は `ExportTests.cs`、AI の操作は `AgentTests.cs`、撮影情報の帯は `EvidenceTests.cs`、インターバル撮影は `IntervalTests.cs` にある。
+`Program.cs` が順に実行し、失敗があれば終了コード 1 を返す。追加は `Test("名前", メソッド)` を1行足す。プロジェクトの出力は `ExportTests.cs`、AI の操作は `AgentTests.cs`、撮影情報の帯と透かしは `EvidenceTests.cs`、インターバル撮影は `IntervalTests.cs` にある。
 
 `--part core`（画面を使わない）、`--part screen`（画面やキー入力を使う）、`--part interval`（インターバル撮影の通し操作）に分けて、同時に実行することもできる。画面を使うテストには `Test` の3番目の引数に `true` を渡す。
 

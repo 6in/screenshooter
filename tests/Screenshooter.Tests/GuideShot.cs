@@ -153,7 +153,7 @@ internal static class GuideShot
             SavePart(w, area, "toast");
 
             var settings = new AppSettings { RootFolder = @"C:\Users\sample\Screenshooter" };
-            foreach (var (tab, name) in new[] { (0, "settings"), (1, "settings-save"), (2, "settings-ai") })
+            foreach (var (tab, name) in new[] { (0, "settings"), (1, "settings-save"), (2, "settings-watermark"), (3, "settings-ai") })
             {
                 var d = new SettingsDialog(w, settings);
                 d.Tabs.SelectedIndex = tab;
@@ -281,6 +281,7 @@ internal static class GuideShot
         // 撮影情報の帯
         var evidence = new CaptureEntry(project, "x", "", new DateTime(2026, 12, 28, 15, 30, 12)) { Author = "sample" };
         Write(EvidenceBand.Add(customer, evidence, EvidencePosition.Footer), "evidence");
+        Write(Watermark.Add(customer, "社外秘", "#FF808080", WatermarkStrength.Normal), "watermark");
 
         SaveCapture();
     }

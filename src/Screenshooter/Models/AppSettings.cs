@@ -8,6 +8,9 @@ namespace Screenshooter.Models;
 /// <summary>出力する画像に付ける、撮影情報の帯の位置。</summary>
 public enum EvidencePosition { None, Header, Footer }
 
+/// <summary>透かしの濃さ。</summary>
+public enum WatermarkStrength { Light, Normal, Strong }
+
 public sealed class AppSettings
 {
     public string RootFolder { get; set; } = DefaultRoot;
@@ -34,6 +37,13 @@ public sealed class AppSettings
     public EvidencePosition Evidence { get; set; }
     /// <summary>プロジェクトの出力で前回選んだ、帯の位置。null は、まだ選んでいないか、Evidence と共通だった版の設定。</summary>
     public EvidencePosition? ExportEvidence { get; set; }
+    /// <summary>コピーと画像の保存で、透かしを入れる。</summary>
+    public bool AddWatermark { get; set; }
+    /// <summary>プロジェクトの出力で前回選んだ、透かしの有無。null は、まだ選んでいない。</summary>
+    public bool? ExportWatermark { get; set; }
+    public string WatermarkText { get; set; } = DefaultWatermark;
+    public string WatermarkColor { get; set; } = "#FF808080";
+    public WatermarkStrength WatermarkStrength { get; set; } = WatermarkStrength.Normal;
     /// <summary>インターバル撮影で、前回選んだ内容。</summary>
     public Capture.CaptureMode IntervalMode { get; set; }
     public int IntervalSeconds { get; set; } = 3;
@@ -51,6 +61,8 @@ public sealed class AppSettings
     public string AgentInbox { get; set; } = DefaultInbox;
     /// <summary>次に描く図形の色や線幅。</summary>
     public ShapeItem Style { get; set; } = new();
+
+    public const string DefaultWatermark = "社外秘";
 
     public static string DefaultRoot =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Screenshooter");
@@ -80,6 +92,7 @@ public sealed class AppSettings
                     s.Style ??= new ShapeItem();
                     if (string.IsNullOrWhiteSpace(s.RootFolder)) s.RootFolder = DefaultRoot;
                     if (string.IsNullOrWhiteSpace(s.AgentInbox)) s.AgentInbox = DefaultInbox;
+                    if (string.IsNullOrWhiteSpace(s.WatermarkText)) s.WatermarkText = DefaultWatermark;
                     return s;
                 }
             }

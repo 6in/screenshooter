@@ -61,6 +61,7 @@ internal static partial class Program
             Test("プロジェクトの出力", ExportProject);
             Test("アニメ GIF", Gif);
             Test("撮影情報の帯", Evidence);
+            Test("透かし", Watermarks);
             Test("インターバル撮影の重複の判定", ShotDuplicates);
             Test("2枚の画像の比較", Diff);
             Test("インターバル撮影の一時フォルダ", IntervalFolder);

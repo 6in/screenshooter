@@ -181,12 +181,14 @@ internal static class UiTest
             foreach (var name in new[] { "矩形キャプチャ", "ウィンドウキャプチャ", "タイマー", "画像を複製", "コピー", "貼り付け", "画像として保存", "再生", "トリミング解除", "サイズ変更…", "最前面へ", "最背面へ", "図形を複製", "削除" })
                 Check(Descendants<Button>(w).Count(b => System.Windows.Automation.AutomationProperties.GetName(b) == name && b.ToolTip is string) == 1, "名前かヒントがない: " + name);
             // 撮影情報: 設定画面で選んだ位置に帯が付き、知らせにも出る
-            void SetEvidence(EvidencePosition value)
+            void SetEvidence(EvidencePosition value, bool watermark = false)
             {
                 w.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
                 {
                     var d = Application.Current.Windows.OfType<SettingsDialog>().Single();
                     d.Evidence = value;
+                    d.AddWatermark = watermark;
+                    d.WatermarkText = " Confidential ";
                     Descendants<Button>(d).Single(b => b.IsDefault).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 });
                 Descendants<Button>(w).Single(b => b.ToolTip is "設定").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -197,9 +199,18 @@ internal static class UiTest
             Check(copiedImage!.PixelWidth == copied.Doc.FinalWidth && copiedImage.PixelHeight > copied.Doc.FinalHeight && ToastText().Contains("撮影情報付き"), "コピーに撮影情報が付かない");
             Check(AppSettings.Load().Evidence == EvidencePosition.Footer, "撮影情報の選択が保存されない");
             Shot(w, "evidence");
+            // 透かし: 設定で選ぶとコピーに入り、知らせにも出る。編集中の画像と、AI に渡す画像には入らない
+            static byte[] Rgb(BitmapSource i) { var px = new byte[i.PixelWidth * i.PixelHeight * 4]; ImageProcessor.ToBgr32(i).CopyPixels(px, i.PixelWidth * 4, 0); return px; }
+            SetEvidence(EvidencePosition.Header, true);
+            copyButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Check(ToastText().Contains("（撮影情報と透かし付き）") && AppSettings.Load() is { AddWatermark: true, WatermarkText: "Confidential" }, "透かしの選択が残らないか、知らせに出ない: " + ToastText());
+            SetEvidence(EvidencePosition.None, true);
+            copyButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Check(ToastText().Contains("（透かし付き）") && !Rgb(copiedImage!).SequenceEqual(Rgb(copied.Render())) && copiedImage!.PixelHeight == copied.Doc.FinalHeight, "コピーに透かしが入らない");
+            Check(Rgb(copiedImage!).SequenceEqual(Rgb(Watermark.Add(copied.Render(), "Confidential", settings.WatermarkColor, settings.WatermarkStrength))), "透かしの内容が設定と違う");
             SetEvidence(EvidencePosition.None);
             copyButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Check(copiedImage.PixelHeight == copied.Doc.FinalHeight && !ToastText().Contains("撮影情報"), "なしにしても帯が付く");
+            Check(copiedImage.PixelHeight == copied.Doc.FinalHeight && !ToastText().Contains("付き") && Rgb(copiedImage).SequenceEqual(Rgb(copied.Render())), "なしにしても帯が付く");
             Settings(w);
             ProjectMenu(w, settings);
             ProjectOutput(w, settings, store);
@@ -611,7 +622,7 @@ internal static class UiTest
         var actual = ImageFiles.Load(Directory.GetFiles(Path.Combine(d.Result!, "images")).Single());
         byte[] Pixels(BitmapSource i) { var px = new byte[i.PixelWidth * i.PixelHeight * 4]; ImageProcessor.ToBgr32(i).CopyPixels(px, i.PixelWidth * 4, 0); return px; }
         Check(Pixels(expected).SequenceEqual(Pixels(actual)) && File.Exists(Path.Combine(d.Result!, "animation.gif")), "図形を反映した画像か GIF が出力されない");
-        Check(actual.PixelHeight == expected.PixelHeight, "選んでいないのに撮影情報が付いた");
+        Check(actual.PixelHeight == expected.PixelHeight && !d.AddWatermark, "選んでいないのに撮影情報が付いた");
         w.FinishExport(project, d, d.Result!);
         Check(Ids() == newest && project.Data.OutputExcluded.Single() == d.Items[1].Entry.Id && settings is { ExportGif: true } && settings.LastProjectExportFolder == target, "出力の選択が残らない");
         var again = Open();
@@ -627,6 +638,15 @@ internal static class UiTest
         Check(again.Evidence == EvidencePosition.Header, "撮影情報の選択を引き継がない");
         Shot(again, "export-evidence");
         again.Evidence = EvidencePosition.None;
+        again.AddWatermark = true;
+        run = again.RunAsync();
+        WaitFor(() => run.IsCompleted, 10000);
+        var stamped = ImageFiles.Load(Directory.GetFiles(Path.Combine(again.Result!, "images")).Single());
+        Check(Pixels(stamped).SequenceEqual(Pixels(Watermark.Add(expected, settings.WatermarkText, settings.WatermarkColor, settings.WatermarkStrength))), "出力に透かしが入らない");
+        w.FinishExport(project, again, again.Result!);
+        again = Open();
+        Check(again.AddWatermark && settings is { AddWatermark: false, ExportWatermark: true }, "透かしの選択を引き継がないか、コピーと保存にも及んだ");
+        again.AddWatermark = false;
         // 共通の設定だった版から上げたときは、その選択を引き継ぐ
         var old = new ExportDialog(w, project, [], new AppSettings { Evidence = EvidencePosition.Footer }, w.RenderEntry);
         Check(old.Evidence == EvidencePosition.Footer, "以前の版の選択を引き継がない");
@@ -782,6 +802,17 @@ internal static class UiTest
         Open("保存とコピー");
         Check(Descendants<ComboBox>(d).Count() == 1 && d.Evidence == EvidencePosition.None && d.ActualHeight == height, "保存のタブの中身か高さが違う");
         Shot(d, "settings-save");
+        Open("透かし");
+        Check(!d.AddWatermark && d.WatermarkText == "社外秘" && d.ActualHeight == height, "透かしの初期値か高さが違う");
+        var sample = Descendants<Image>(d).Single();
+        var shown = sample.Source;
+        Shot(d, "settings-watermark");
+        d.WatermarkText = "Confidential";
+        Pump();
+        Check(sample.Source != shown, "見本が文言に合わせて変わらない");
+        shown = sample.Source;
+        d.WatermarkStrength = WatermarkStrength.Strong;
+        Check(sample.Source != shown, "見本が濃さに合わせて変わらない");
         Open("AI 連携");
         // AI の接続: 初期状態はオフで、登録用の文をコピーできる
         Check(!d.AllowAgents && !d.AllowAgentImages, "AI の操作が初期状態で許可されている");

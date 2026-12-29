@@ -849,6 +849,10 @@ public partial class MainWindow : Window
             _settings.ScreenHotkey = d.ScreenHotkey;
             _settings.IncludeCursor = d.IncludeCursor;
             _settings.Evidence = d.Evidence;
+            _settings.AddWatermark = d.AddWatermark;
+            _settings.WatermarkText = d.WatermarkText;
+            _settings.WatermarkColor = d.WatermarkColor;
+            _settings.WatermarkStrength = d.WatermarkStrength;
             _settings.CloseToTray = d.CloseToTray;
             _settings.AllowAgents = d.AllowAgents;
             _settings.AllowAgentImages = d.AllowAgentImages;
@@ -873,13 +877,24 @@ public partial class MainWindow : Window
     private async void Copy_Click(object sender, RoutedEventArgs e)
     {
         Editor.CommitText();
-        if (_current is { } s && await TryCopy(RenderForOutput(s))) Notify($"クリップボードにコピーしました{EvidenceNote}。");
+        if (_current is { } s && await TryCopy(RenderForOutput(s))) Notify($"クリップボードにコピーしました{OutputNote}。");
     }
 
-    private System.Windows.Media.Imaging.BitmapSource RenderForOutput(EditorSession s) => EvidenceBand.Add(s.Render(), s.Entry, _settings.Evidence);
+    private System.Windows.Media.Imaging.BitmapSource RenderForOutput(EditorSession s)
+    {
+        var image = s.Render();
+        if (_settings.AddWatermark) image = Watermark.Add(image, _settings.WatermarkText, _settings.WatermarkColor, _settings.WatermarkStrength);
+        return EvidenceBand.Add(image, s.Entry, _settings.Evidence);
+    }
 
-    /// <summary>帯を付けたことに気付けるよう、結果の知らせに添える。</summary>
-    private string EvidenceNote => _settings.Evidence == EvidencePosition.None ? "" : "（撮影情報付き）";
+    /// <summary>帯や透かしを付けたことに気付けるよう、結果の知らせに添える。</summary>
+    private string OutputNote => (_settings.Evidence != EvidencePosition.None, _settings.AddWatermark) switch
+    {
+        (true, true) => "（撮影情報と透かし付き）",
+        (true, false) => "（撮影情報付き）",
+        (false, true) => "（透かし付き）",
+        _ => "",
+    };
 
     /// <summary>クリップボードの画像を読む処理。テストでは実際のクリップボードに触れないものに差し替える。</summary>
     internal Func<Task<System.Windows.Media.Imaging.BitmapSource?>> ReadClipboard { get; set; } = ExportService.ReadClipboardAsync;
@@ -965,7 +980,7 @@ public partial class MainWindow : Window
             ExportService.SaveImage(RenderForOutput(s), d.FileName);
             _settings.LastExportFolder = Path.GetDirectoryName(d.FileName);
             SaveSettings();
-            Notify($"「{Path.GetFileName(d.FileName)}」を保存しました{EvidenceNote}。");
+            Notify($"「{Path.GetFileName(d.FileName)}」を保存しました{OutputNote}。");
             Status.Text = "保存しました: " + d.FileName;
         });
     }
