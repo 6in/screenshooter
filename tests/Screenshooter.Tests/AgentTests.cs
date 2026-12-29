@@ -136,6 +136,69 @@ internal static partial class Program
         Check(Picture(after).PixelWidth == 200 && Info(after)["shapes"]!.AsArray().Count == 0, "トリミングで外した部分が渡った");
     }
 
+    private static void AgentRegion()
+    {
+        // 縦長のページ。全体は 251x1568 に縮むが、一部分なら原寸で見える
+        var noise = Noise(1280, 8000);
+        var (_, session, call) = NewAgent(noise);
+        var full = call("get_image", "");
+        var info = Info(full);
+        Check(Picture(full) is { PixelWidth: 251, PixelHeight: 1568 } && Math.Abs((double)info["scale"]! - 0.196) < 0.001 && ((string)info["note"]!).Contains("region"), "縮めたことが伝わらない");
+        string Region(double x, double y, double w, double h) => FormattableString.Invariant($"\"region\":{{\"x\":{x},\"y\":{y},\"width\":{w},\"height\":{h}}}");
+        var part = call("get_image", Region(50, 784, 100, 98));
+        info = Info(part);
+        var seen = Picture(part);
+        var at = ((string)info["view"]!).Split('#')[1].Split(',').Select(int.Parse).ToArray();
+        Check(Math.Abs(at[0] - 255) <= 1 && at[1] == 4000 && Math.Abs(at[2] - 510) <= 2 && at[3] == 500 && info["scale"] == null, "範囲が違う: " + info["view"]);
+        Check(seen.PixelWidth == at[2] && seen.PixelHeight == at[3] && SameRgb(Px(seen), Px(new CroppedBitmap(noise, new Int32Rect(at[0], at[1], at[2], at[3])))), "原寸で見えない");
+
+        // 一部分の座標のまま描け、同じ範囲で返る。ほかの範囲の図形は一覧に出ない
+        var reply = call("add_shapes", $$"""
+            "view":"{{info["view"]}}","shapes":[{"type":"rectangle","x":100,"y":50,"width":200,"height":80,"strokeWidth":4},{"type":"step","x":400,"y":300,"size":30}]
+            """);
+        info = Info(reply);
+        var s = session.Doc.Shapes[0];
+        Check(s.X1 == at[0] + 100 && s.Y1 == at[1] + 50 && s.X2 == at[0] + 300 && s.Y2 == at[1] + 130 && s.StrokeWidth == 4 && session.Doc.Shapes[1].FontSize == 30, "描いた位置が違う");
+        Check(Picture(reply).PixelHeight == 500 && (double)info["shapes"]![0]!["x"]! == 100 && (double)info["shapes"]![0]!["y"]! == 50, "同じ範囲で返らない");
+        Check(Info(call("get_image", Region(0, 0, 251, 200)))["shapes"]!.AsArray().Count == 0, "見えない図形が一覧に出る");
+        Info(call("update_shape", $"\"view\":\"{info["view"]}\",\"shape\":\"{s.Id}\",\"x\":120"));
+        Check(session.Doc.Shapes[0].X1 == at[0] + 120 && session.Doc.Shapes[0].Y1 == at[1] + 50, "一部分の座標で直せない");
+
+        // はみ出した分は切り、外と誤った指定は断る
+        Check(Picture(call("get_image", Region(200, 1500, 500, 500))) is { PixelHeight: >= 340 and <= 350 }, "はみ出した範囲を切らない");
+        foreach (var bad in new[] { Region(251, 0, 10, 10), Region(-1, 0, 10, 10), Region(0, 0, 0, 10), "\"region\":{\"x\":1}", "\"region\":5" }) Check(IsError(call("get_image", bad)), "誤った範囲を断らない: " + bad);
+        var token = ((string)info["view"]!).Split('#')[0];
+        foreach (var bad in new[] { "#", "#0,0,10", "#-5,0,10,10", "#1279,0,10,10", "#0,0,2147483647,1", "#a,b,c,d", "x" })
+            Check(IsError(call("add_shapes", $"\"view\":\"{token}{bad}\",\"shapes\":[{{\"type\":\"step\",\"x\":1,\"y\":1}}]")), "誤った view を断らない: " + bad);
+        session.Edit(() => session.Doc.SetCrop(new Rect(0, 0, 1280, 7000)));
+        Check(IsError(call("add_shapes", $"\"view\":\"{info["view"]}\",\"shapes\":[{{\"type\":\"step\",\"x\":1,\"y\":1}}]")), "トリミングの後も古い範囲で描ける");
+
+        // 大きく見ても、モザイクの下と、縮めて出す画像の元の細部は見せない
+        (_, session, call) = NewAgent(noise);
+        session.Edit(() =>
+        {
+            foreach (var (mode, i) in Enum.GetValues<RedactionMode>().Select((m, i) => (m, i)))
+            {
+                var r = Shape(ShapeKind.Redaction, 100, 1000 + i * 300, 500, 1200 + i * 300);
+                r.Redaction = mode;
+                session.Doc.Shapes.Add(r);
+            }
+        });
+        double k = 1568.0 / 8000;
+        for (int i = 0; i < 3; i++)
+        {
+            part = call("get_image", Region(120 * k, (1020 + i * 300) * k, 200 * k, 100 * k));
+            at = ((string)Info(part)["view"]!).Split('#')[1].Split(',').Select(int.Parse).ToArray();
+            byte[] shown = Px(Picture(part)), raw = Px(new CroppedBitmap(noise, new Int32Rect(at[0], at[1], at[2], at[3])));
+            int same = 0;
+            for (int j = 0; j < raw.Length; j += 4) if (shown[j] == raw[j] && shown[j + 1] == raw[j + 1] && shown[j + 2] == raw[j + 2]) same++;
+            Check(same < 20, $"一部分を見ると、隠した画素が渡る ({same})");
+            Check(SameRgb(shown, Px(new CroppedBitmap(session.Render(), new Int32Rect(at[0], at[1], at[2], at[3])))), "一部分が、出力する画像と違う");
+        }
+        session.Edit(() => session.Doc.SetOutputSize(320, 2000));
+        Check(Picture(call("get_image", Region(0, 0, 100, 100))) is { PixelWidth: <= 130, PixelHeight: <= 130 }, "縮めて出す画像を、元の細かさで見せる");
+    }
+
     private static void AgentCoordinates()
     {
         // 3200x1800 を (400,200) から 2400x1200 に切り抜き、1800x900 に縮める。AI には 1568x784 で見える

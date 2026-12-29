@@ -11,15 +11,15 @@ public static class DocumentRenderer
 {
     private const double TextPadding = 6;
 
-    /// <summary>出力サイズで描画した画像を返す。サイズを指定すると、その大きさに縮める。</summary>
-    public static BitmapSource Render(CaptureDocument doc, BitmapSource baseImage, int? width = null, int? height = null)
+    /// <summary>出力サイズで描画した画像を返す。サイズを指定すると、その大きさに縮める。範囲（元画像の座標）を指定すると、そこだけを描く。</summary>
+    public static BitmapSource Render(CaptureDocument doc, BitmapSource baseImage, int? width = null, int? height = null, Int32Rect? area = null)
     {
         int w = width ?? doc.FinalWidth, h = height ?? doc.FinalHeight;
         var visual = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
         using (var dc = visual.RenderOpen())
         {
-            var crop = doc.CropRect;
+            var crop = area ?? doc.CropRect;
             dc.PushTransform(new ScaleTransform((double)w / crop.Width, (double)h / crop.Height));
             dc.PushTransform(new TranslateTransform(-crop.X, -crop.Y));
             DrawContent(dc, doc, baseImage);

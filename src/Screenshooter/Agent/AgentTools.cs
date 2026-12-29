@@ -106,30 +106,37 @@ internal sealed partial class AgentTools(IAgentHost host)
     private JsonArray GetImage(JsonObject args)
     {
         var s = host.AgentOpen(FindEntry(args), false);
-        var reply = Picture(s);
-        host.AgentNotify($"AI が「{s.Entry.Title}」を見ました。", false);
+        var view = new ViewMap(s.Doc);
+        if (args["region"] is { } region)
+            view = view.Zoom(region as JsonObject ?? throw new AgentException("region は x、y、width、height で指定してください。"));
+        var reply = Picture(s, view);
+        host.AgentNotify($"AI が「{s.Entry.Title}」{(args["region"] == null ? "" : "の一部")}を見ました。", false);
         return reply;
     }
 
-    /// <summary>今の画像と、図形の一覧。</summary>
-    private static JsonArray Picture(EditorSession s, JsonObject? extra = null)
+    /// <summary>今の画像と、そこに見えている図形の一覧。</summary>
+    private static JsonArray Picture(EditorSession s, ViewMap view, JsonObject? extra = null)
     {
-        var view = new ViewMap(s.Doc);
         using var png = new MemoryStream();
         var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(DocumentRenderer.Render(s.Doc, s.BaseImage, view.Width, view.Height)));
+        encoder.Frames.Add(BitmapFrame.Create(DocumentRenderer.Render(s.Doc, s.BaseImage, view.Width, view.Height, view.Area)));
         encoder.Save(png);
 
-        // トリミングで外れている図形は知らせない
-        var crop = new Rect(s.Doc.CropRect.X, s.Doc.CropRect.Y, s.Doc.CropRect.Width, s.Doc.CropRect.Height);
+        // トリミングや region で外れている図形は知らせない
+        var area = new Rect(view.Area.X, view.Area.Y, view.Area.Width, view.Area.Height);
         var shapes = new JsonArray();
-        foreach (var x in s.Doc.Shapes.Where(x => crop.IntersectsWith(DocumentRenderer.Bounds(x)))) shapes.Add((JsonNode)view.Describe(x));
+        foreach (var x in s.Doc.Shapes.Where(x => area.IntersectsWith(DocumentRenderer.Bounds(x)))) shapes.Add((JsonNode)view.Describe(x));
         var info = extra ?? new JsonObject();
         info["title"] = s.Entry.Title;
         info["description"] = s.Entry.Description;
         info["view"] = view.Token;
         info["width"] = view.Width;
         info["height"] = view.Height;
+        if (view.Shrink < 1)
+        {
+            info["scale"] = Math.Round(view.Shrink, 3);
+            info["note"] = "縮小した画像です。小さな文字を読むときや、正確な位置が要るときは、get_image の region で一部分を見てください。";
+        }
         info["shapes"] = shapes;
         var reply = Reply(info);
         reply.Add((JsonNode)new JsonObject { ["type"] = "image", ["data"] = Convert.ToBase64String(png.ToArray()), ["mimeType"] = "image/png" });
@@ -234,7 +241,7 @@ internal sealed partial class AgentTools(IAgentHost host)
         }
         s.Edit(() => s.Doc.Shapes.AddRange(added));
         host.AgentNotify($"AI が「{s.Entry.Title}」に図形を{added.Count}個描きました。", true);
-        return Picture(s, new JsonObject { ["added"] = new JsonArray([.. added.Select(x => (JsonNode)x.Id)]) });
+        return Picture(s, view, new JsonObject { ["added"] = new JsonArray([.. added.Select(x => (JsonNode)x.Id)]) });
     }
 
     private JsonArray UpdateShape(JsonObject args)
@@ -248,7 +255,7 @@ internal sealed partial class AgentTools(IAgentHost host)
         s.Edit(() => s.Doc.Shapes[s.Doc.Shapes.IndexOf(old)] = x);
         if (selected) s.Selected = x;
         host.AgentNotify($"AI が「{s.Entry.Title}」の図形を直しました。", true);
-        return Picture(s);
+        return Picture(s, view);
     }
 
     private JsonArray DeleteShapes(JsonObject args)
@@ -260,7 +267,7 @@ internal sealed partial class AgentTools(IAgentHost host)
         s.Edit(() => found.ForEach(s.Doc.RemoveShape));
         if (s.Selected != null && found.Contains(s.Selected)) s.Selected = null;
         host.AgentNotify($"AI が「{s.Entry.Title}」の図形を{found.Count}個消しました。", true);
-        return Picture(s);
+        return Picture(s, new ViewMap(s.Doc));
     }
 
     // ---- 補助 ----
@@ -304,19 +311,23 @@ internal sealed partial class AgentTools(IAgentHost host)
 
     private static ViewMap CheckView(JsonObject args, EditorSession s)
     {
-        var view = new ViewMap(s.Doc);
-        return Text(args, "view") == view.Token ? view : throw new AgentException("view が今の画像と合いません。get_image で見直し、その結果の座標と view を使ってください。");
+        return ViewMap.Parse(s.Doc, Text(args, "view")) ?? throw new AgentException("view が今の画像と合いません。get_image で見直し、その結果の座標と view を使ってください。");
     }
 
     /// <summary>AI が見る画像の座標と、元画像の座標を変換する。</summary>
     private sealed partial class ViewMap
     {
-        private readonly Int32Rect _crop;
+        private readonly CaptureDocument _doc;
+        private Int32Rect _crop;
 
-        public int Width { get; }
-        public int Height { get; }
-        /// <summary>座標の前提。トリミングやサイズ変更をすると変わる。</summary>
-        public string Token { get; }
+        public int Width { get; private set; }
+        public int Height { get; private set; }
+        /// <summary>見せる範囲。元画像の座標で持つ。</summary>
+        public Int32Rect Area => _crop;
+        /// <summary>出力の大きさに対する縮小率。1なら原寸。</summary>
+        public double Shrink { get; private set; }
+        /// <summary>座標の前提。トリミングやサイズ変更をすると変わる。一部分なら「#」の後にその範囲が続く。</summary>
+        public string Token { get; private set; }
 
         private double ScaleX => (double)_crop.Width / Width;
         private double ScaleY => (double)_crop.Height / Height;
@@ -325,11 +336,52 @@ internal sealed partial class AgentTools(IAgentHost host)
 
         public ViewMap(CaptureDocument doc)
         {
-            _crop = doc.CropRect;
-            double k = Math.Min(1, (double)MaxSide / Math.Max(doc.FinalWidth, doc.FinalHeight));
-            Width = Math.Max(1, (int)Math.Round(doc.FinalWidth * k));
-            Height = Math.Max(1, (int)Math.Round(doc.FinalHeight * k));
+            _doc = doc;
+            Token = "";
+            Show(doc.CropRect);
             Token = $"{Width}x{Height}@{_crop.X},{_crop.Y},{_crop.Width},{_crop.Height}";
+        }
+
+        /// <summary>範囲を、長辺の上限に収まる大きさで見せる。出力より大きくはしない（縮めて出す画像の、元の細部を見せないため）。</summary>
+        private void Show(Int32Rect area)
+        {
+            _crop = area;
+            double w = area.Width * _doc.ScaleX, h = area.Height * _doc.ScaleY;
+            Shrink = Math.Min(1, MaxSide / Math.Max(w, h));
+            Width = Math.Max(1, (int)Math.Round(w * Shrink));
+            Height = Math.Max(1, (int)Math.Round(h * Shrink));
+        }
+
+        /// <summary>一部分を大きく見せる。範囲は、全体を見たときの座標で受け取る。はみ出した分は切る。</summary>
+        public ViewMap Zoom(JsonObject region)
+        {
+            double Get(string name) => region[name] is JsonValue n && n.TryGetValue(out double v) && double.IsFinite(v) ? v : throw new AgentException($"region の {name} を数で指定してください。");
+            double x = Get("x"), y = Get("y"), w = Get("width"), h = Get("height");
+            if (x < 0 || y < 0 || x >= Width || y >= Height) throw new AgentException($"region が画像の外です。x は 0～{Width}、y は 0～{Height} の範囲で、region を付けずに見た画像の座標で指定してください。");
+            if (w < 1 || h < 1) throw new AgentException("region の width と height は1以上にしてください。");
+            int left = (int)Math.Floor(DocX(x)), top = (int)Math.Floor(DocY(y));
+            int right = (int)Math.Ceiling(DocX(Math.Min(Width, x + w))), bottom = (int)Math.Ceiling(DocY(Math.Min(Height, y + h)));
+            return Part(new Int32Rect(left, top, Math.Min(right, _crop.X + _crop.Width) - left, Math.Min(bottom, _crop.Y + _crop.Height) - top));
+        }
+
+        private ViewMap Part(Int32Rect area)
+        {
+            var part = new ViewMap(_doc);
+            part.Token += $"#{area.X},{area.Y},{area.Width},{area.Height}";
+            part.Show(area);
+            return part;
+        }
+
+        /// <summary>前に返した view から、座標の前提を戻す。今の画像と合わなければ null。</summary>
+        public static ViewMap? Parse(CaptureDocument doc, string? token)
+        {
+            var full = new ViewMap(doc);
+            if (token == full.Token) return full;
+            if (token == null || !token.StartsWith(full.Token + "#", StringComparison.Ordinal)) return null;
+            var n = token[(full.Token.Length + 1)..].Split(',').Select(t => int.TryParse(t, out int v) ? v : -1).ToArray();
+            var c = full._crop;
+            if (n.Length != 4 || n[0] < c.X || n[1] < c.Y || n[2] < 1 || n[3] < 1 || (long)n[0] + n[2] > c.X + c.Width || (long)n[1] + n[3] > c.Y + c.Height) return null;
+            return full.Part(new Int32Rect(n[0], n[1], n[2], n[3]));
         }
 
         private double ViewX(double x) => (x - _crop.X) / ScaleX;
