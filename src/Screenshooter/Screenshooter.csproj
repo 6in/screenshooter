@@ -10,7 +10,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyTitle>Screenshooter</AssemblyTitle>
-    <Version>0.1.10</Version>
+    <Version>0.1.11</Version>
     <!-- WPF0001: Fluent テーマは試験的API / WFO0003: DPI設定はWPF用マニフェストで行う -->
     <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
   </PropertyGroup>
