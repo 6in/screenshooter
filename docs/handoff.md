@@ -13,6 +13,7 @@
 - **撮影情報の帯（日時とユーザー名）も、v0.1.4 で入った。** v0.1.3 までに作った画像には撮影者の記録がなく、複製かどうかも分からない。推測で補わず、「作成日時」「出力者」と表示する。
 - **インターバル撮影は、v0.1.6 で入った。** 録画の代わりとして利用者が選んだ。撮影中は保存だけを行い、重複の判定は終わってからまとめて行う（判定を誤っても画像を失わないため）。
 - **タブの再生は、v0.1.7 で入った。** 見るだけの機能で、ファイルには残らない。渡すためのものは、プロジェクトの出力で作る。
+- **2枚の比較は、XOR ではなく、灰色の下地に違いだけを赤くする方法にした。** XOR は同じ部分が黒くなり、どこの違いかと、変わった文字が読み取れないため。比べるのは必ず `Render()` の結果にする（元画像を比べると、モザイクで隠した内容が漏れる）。
 - **設定画面は、v0.1.8 で3つのタブに分けた。** 項目を足すときは `SettingsDialog` の該当するタブに置く。高さは全タブ共通（`PageHeight`）なので、足したら、スクロールせずに収まるかを見る。
 - テストは手元と GitHub Actions の両方で成功している。
 
@@ -60,9 +61,11 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 | `Services/IntervalSession.cs`, `ShotComparer.cs` | インターバル撮影の一時フォルダ / 重複の判定 |
 | `Views/IntervalDialog.cs`, `IntervalReviewDialog.cs`, `MainWindow.Interval.cs` | インターバル撮影を始める画面 / 選ぶ画面 / 全体の流れ |
 | `Views/MainWindow.Playback.cs` | タブの再生 |
+| `Services/ImageDiff.cs`, `Views/MainWindow.Compare.cs` | 2枚の比較画像 / 画面側の流れ |
 | `Views/ExportDialog.cs`, `ListReorder.cs` | 出力画面 / 一覧の並べ替え |
+| `Services/ImageImport.cs`, `SendToShortcut.cs`, `OpenWithEntry.cs`, `Views/MainWindow.Import.cs` | 渡された画像ファイルの読み込み / 「送る」と「プログラムから開く」への登録 / 追加とドロップ |
 | `Agent/McpServer.cs`, `AgentToolList.cs` | MCP のやり取り / AI に見せる道具の説明 |
-| `Agent/AgentPipe.cs` | `--mcp` のプロセスと起動中のアプリをつなぐ名前付きパイプ |
+| `Agent/AgentPipe.cs` | `--mcp` のプロセスと起動中のアプリをつなぐ名前付きパイプ。「送る」のファイルの受け渡しにも、別の名前で使う（AI の許可とは無関係） |
 | `Agent/AgentInbox.cs` | AI が追加する画像の読み込み。受け取り用フォルダの外を読ませない |
 | `Agent/AgentTools.cs`, `Views/MainWindow.Agent.cs` | AI の操作の検査・座標の変換・実行 / 画面側の受け口 |
 | `Views/MainWindow.xaml(.cs)`, `Dialogs.cs`, `ColorButton.cs` | 画面 |
@@ -113,6 +116,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 - **`IntervalSession.FindPending` は撮影中にも呼ばれる。** ここで空のフォルダを消すと、撮り始めたばかりの撮影が壊れる。
 - **`--mcp` の標準出力には、MCP の返事以外を書かない。** 1行でも混ざると通信が壊れる。
 - **`--mcp` のプロセスは、AI のアプリが動いている間ずっと残り、exe をロックする。** `Screenshooter-Running` の目印は付けず、代わりにインストーラーが `Screenshooter-Mcp-Exit` の合図を送って終わらせる。開発中に exe を置き換えられないときも、これを疑う。
+- **Windows 11 の新しい右クリックメニューに「送る」はない。** 最上段に独自の項目を出すには、パッケージ化とコード署名が要る。そのため、署名なしで新しいメニューに出せる「プログラムから開く」とドロップを加えた。
 - **`ObservableCollection.Move` で選択中の項目を動かすと、`ListBox` の選択が外れる。** タブを並べ直すときは、表示中のタブを動かさず、ほかのタブを動かす（`OpenAll_Click`）。
 - **PowerShell は、引用符のない `--` を取り除くことがある。** 設定画面でコピーする `claude mcp add` のコマンドでは `"--"` と書いている。
 
@@ -149,6 +153,7 @@ $env:SCREENSHOOTER_SETTINGS_DIR = "$env:TEMP\screenshooter-dev"
 - インターバル撮影を実際のマウスで始めること、長時間の撮影、実際のアプリの画面での重複の判定（テストは単純な図形だけ）
 - 複数モニター、特に拡大率が異なる場合
 - 撮影時のカーソルの大きさが、画面での見た目と一致するか
+- エクスプローラーの「プログラムから開く」と「送る」を実際に選ぶこと、実際のマウスでのドロップ（exe にファイルの場所を渡して起動する確認まで）
 - トレイメニューと右クリックメニューの見た目
 - 実際のマウスでの一覧の並べ替え（テストは `ListReorder` を直接呼んでいる）
 - 出力した HTML の印刷

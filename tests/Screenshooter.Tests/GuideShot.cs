@@ -23,6 +23,8 @@ internal static class GuideShot
         Directory.CreateDirectory(folder);
         Environment.SetEnvironmentVariable("SCREENSHOOTER_SETTINGS_DIR", Path.Combine(temp, "settings"));
         ProjectStore.CurrentUser = () => "sample";
+        SendToShortcut.Folder = temp; // 本物の登録の有無が写らないようにする
+        OpenWithEntry.Root = @"Software\Screenshooter-Tests-None";
         var root = Path.Combine(temp, "data");
         var store = new ProjectStore(root);
         store.LoadProjects();
@@ -196,6 +198,11 @@ internal static class GuideShot
             UiTest.WaitFor(() => ((Border)w.FindName("Toast")).Opacity == 0, 4000);
             SavePart(w, (FrameworkElement)w.Content, "description");
             SavePlayback(w);
+            var dragged = new DataObject(DataFormats.FileDrop, new[] { "sample.png" });
+            UiTest.Drag(view, DragDrop.PreviewDragOverEvent, dragged);
+            UiTest.Pump();
+            SavePart(w, (FrameworkElement)w.Content, "drop");
+            UiTest.Drag(view, DragDrop.PreviewDragLeaveEvent, dragged);
             SaveProjectMenu(w);
 
             // AI の操作: 本物の処理を通して書き込む
@@ -220,6 +227,21 @@ internal static class GuideShot
             UiTest.WaitFor(() => false, 400);
             UiTest.WaitFor(() => ((Border)w.FindName("Toast")).Opacity == 0, 4000); // お知らせが説明の欄に重なるため
             SavePart(w, (FrameworkElement)w.Content, "ai");
+
+            // 2枚の比較: 入力の前と後
+            ((Button)w.FindName("CloseAllButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            var pair = Directory.CreateDirectory(Path.Combine(temp, "pair")).FullName;
+            ImageFiles.SavePng(ReadmeShot.Sample("お客様情報", "お名前", "見本 太郎", "メール", "", "電話番号", "090-0000-0000"), Path.Combine(pair, "変更前.png"));
+            ImageFiles.SavePng(ReadmeShot.Sample("お客様情報", "お名前", "見本 太郎", "メール", "taro@example.com", "電話番号", ""), Path.Combine(pair, "変更後.png"));
+            w.ReceiveFiles([Path.Combine(pair, "変更前.png")]);
+            UiTest.WaitFor(() => tabs.Items.Count == 1, 5000);
+            w.ReceiveFiles([Path.Combine(pair, "変更後.png")]);
+            UiTest.WaitFor(() => tabs.Items.Count == 2, 5000);
+            tabs.SelectedIndex = 0;
+            w.CompareWithNext();
+            UiTest.WaitFor(() => false, 400);
+            UiTest.WaitFor(() => ((Border)w.FindName("Toast")).Opacity == 0, 4000);
+            SavePart(w, area, "compare");
         }
         finally
         {

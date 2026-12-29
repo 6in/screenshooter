@@ -4,7 +4,8 @@
         xmlns:editing="clr-namespace:Screenshooter.Editing"
         xmlns:views="clr-namespace:Screenshooter.Views"
         Title="Screenshooter" Width="1360" Height="860" MinWidth="900" MinHeight="560"
-        WindowStartupLocation="CenterScreen" Icon="/Screenshooter;component/Assets/app.ico" UseLayoutRounding="True">
+        WindowStartupLocation="CenterScreen" Icon="/Screenshooter;component/Assets/app.ico" UseLayoutRounding="True"
+        AllowDrop="True" PreviewDragEnter="Files_DragOver" PreviewDragOver="Files_DragOver" PreviewDragLeave="Files_DragLeave" PreviewDrop="Files_Drop">
     <Window.Resources>
         <Style x:Key="Glyph" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
@@ -238,6 +239,7 @@
                             <Button.ContextMenu><ContextMenu/></Button.ContextMenu>
                             <TextBlock x:Name="PlayIcon" Style="{StaticResource Glyph}" Text="&#xE768;"/>
                         </Button>
+                        <Button x:Name="CompareButton" Style="{StaticResource Bar}" Click="Compare_Click" ToolTip="次のタブと比較 (F6)　違いを赤で示した画像を作って、プロジェクトに追加" AutomationProperties.Name="次のタブと比較"><Path Style="{StaticResource IconPath}" Data="M1,2 H15 V14 H1 Z M8,2 V14 M3,8 H6 M10,8 H13 M11.5,6.5 V9.5"/></Button>
                     </WrapPanel>
                 </WrapPanel>
             </DockPanel>
@@ -404,5 +406,12 @@
                 </Grid>
             </Border>
         </DockPanel>
+
+        <!-- 画像ファイルをドラッグしている間だけ出す -->
+        <Border x:Name="DropHint" Grid.ColumnSpan="3" Visibility="Collapsed" IsHitTestVisible="False" Background="#99E8F0FE" BorderBrush="#1F5FBF" BorderThickness="3">
+            <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="#1F5FBF" CornerRadius="8" Padding="22,14">
+                <TextBlock x:Name="DropText" Foreground="White" FontSize="17" FontWeight="SemiBold" MaxWidth="640" TextTrimming="CharacterEllipsis"/>
+            </Border>
+        </Border>
     </Grid>
 </Window>

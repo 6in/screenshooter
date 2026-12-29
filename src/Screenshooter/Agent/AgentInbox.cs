@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32.SafeHandles;
 using Screenshooter.Models;
@@ -62,38 +61,12 @@ internal static class AgentInbox
             var frame = decoder.Frames[0];
             if (!CaptureDocument.IsValidOutputSize(frame.PixelWidth, frame.PixelHeight))
                 throw new AgentException($"画像が大きすぎます。幅と高さは {CaptureDocument.MaxOutputSide} まで、合計1億画素までにしてください。");
-            BitmapSource image = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
-            if (jpeg && Rotation(frame) is var angle and not 0) image = new TransformedBitmap(image, new RotateTransform(angle));
-
-            int w = image.PixelWidth, h = image.PixelHeight;
-            var px = new byte[w * h * 4];
-            image.CopyPixels(px, w * 4, 0);
-            // 透明な部分は白にする
-            for (int i = 0; i < px.Length; i += 4)
-            {
-                int a = px[i + 3];
-                if (a == 255) continue;
-                for (int c = 0; c < 3; c++) px[i + c] = (byte)((px[i + c] * a + 255 * (255 - a) + 127) / 255);
-                px[i + 3] = 255;
-            }
-            var result = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, w * 4);
-            result.Freeze();
-            return result;
+            return Screenshooter.Services.ImageImport.Flatten(frame);
         }
         catch (Exception ex) when (ex is NotSupportedException or FileFormatException or IOException or COMException or ArgumentException or OverflowException or InvalidOperationException)
         {
             throw new AgentException("画像を読めません。ファイルが壊れているか、対応していない形式です。");
         }
-    }
-
-    /// <summary>カメラで撮った JPEG に付いている、向きの情報。</summary>
-    private static int Rotation(BitmapFrame frame)
-    {
-        try
-        {
-            return (frame.Metadata as BitmapMetadata)?.GetQuery("/app1/ifd/{ushort=274}") is ushort v ? v switch { 3 => 180, 6 => 90, 8 => 270, _ => 0 } : 0;
-        }
-        catch (Exception ex) when (ex is NotSupportedException or IOException or COMException or ArgumentException or InvalidOperationException) { return 0; }
     }
 
     private static bool IsInside(string path, string folder) =>

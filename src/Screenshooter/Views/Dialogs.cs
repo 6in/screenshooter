@@ -5,6 +5,7 @@ using System.Windows.Media;
 using Microsoft.Win32;
 using Screenshooter.Capture;
 using Screenshooter.Models;
+using Screenshooter.Services;
 
 namespace Screenshooter.Views;
 
@@ -256,7 +257,7 @@ public sealed class SettingsDialog : DialogBase
 {
     private readonly TextBox _root, _inbox;
     private readonly HotkeyBox _region, _window;
-    private readonly CheckBox _cursor, _tray, _agents, _images;
+    private readonly CheckBox _cursor, _tray, _openWith, _sendTo, _agents, _images;
     private readonly ComboBox _evidence = new() { Width = 150, ItemsSource = ExportDialog.EvidenceChoices, Margin = new Thickness(10, 0, 0, 0) };
 
     /// <summary>「撮影」「保存とコピー」「AI 連携」のタブ。</summary>
@@ -271,6 +272,10 @@ public sealed class SettingsDialog : DialogBase
     /// <summary>コピーと画像の保存で付ける、撮影情報の帯の位置。</summary>
     public EvidencePosition Evidence { get => (EvidencePosition)Math.Max(0, _evidence.SelectedIndex); internal set => _evidence.SelectedIndex = (int)value; }
     public bool CloseToTray => _tray.IsChecked == true;
+    /// <summary>エクスプローラーの「プログラムから開く」に出す。</summary>
+    public bool OpenWith => _openWith.IsChecked == true;
+    /// <summary>エクスプローラーの「送る」に出す。</summary>
+    public bool SendTo => _sendTo.IsChecked == true;
     public bool AllowAgents => _agents.IsChecked == true;
     public bool AllowAgentImages => _images.IsChecked == true;
     public string AgentInbox => _inbox.Text.Trim();
@@ -298,6 +303,8 @@ public sealed class SettingsDialog : DialogBase
         _window = new HotkeyBox(s.WindowHotkey);
         _cursor = new CheckBox { Content = "マウスカーソルを画像に含める", IsChecked = s.IncludeCursor, Margin = new Thickness(0, 22, 0, 0) };
         _tray = new CheckBox { Content = "ウィンドウを閉じても、トレイに常駐してホットキーを使えるようにする", IsChecked = s.CloseToTray, Margin = new Thickness(0, 18, 0, 0) };
+        _openWith = new CheckBox { Content = "エクスプローラーの「プログラムから開く」に出す", IsChecked = OpenWithEntry.IsRegistered, Margin = new Thickness(0, 22, 0, 0) };
+        _sendTo = new CheckBox { Content = "エクスプローラーの「送る」に出す", IsChecked = SendToShortcut.IsRegistered, Margin = new Thickness(0, 8, 0, 0) };
 
         _agents = new CheckBox { Content = "AI エージェントからの操作を許可する（MCP）", IsChecked = s.AllowAgents, Margin = new Thickness(0, 0, 0, 0) };
         var copied = Note("");
@@ -365,7 +372,10 @@ public sealed class SettingsDialog : DialogBase
                 Orientation = Orientation.Horizontal, Margin = new Thickness(0, 22, 0, 0),
                 Children = { new TextBlock { Text = "コピーと保存に撮影情報を付ける", VerticalAlignment = VerticalAlignment.Center }, _evidence },
             },
-            Note("撮影した日時とユーザー名の帯を、画像の外側に付けます。プロジェクトの出力で付けるかどうかは、出力の画面で選びます。"));
+            Note("撮影した日時とユーザー名の帯を、画像の外側に付けます。プロジェクトの出力で付けるかどうかは、出力の画面で選びます。"),
+            _openWith,
+            _sendTo,
+            Note("画像ファイルを右クリックして Screenshooter を選ぶと、選択中のプロジェクトに追加します。元のファイルと、画像を開く既定のアプリは変わりません。「送る」は、Windows 11 では「その他のオプションを確認」の中にあります。"));
 
         AddTab("AI 連携",
             _agents,

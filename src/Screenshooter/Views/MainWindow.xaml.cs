@@ -94,6 +94,7 @@ public partial class MainWindow : Window
         _tray.DoubleClick += (_, _) => ShowToFront();
 
         _autoSave.Tick += (_, _) => { _autoSave.Stop(); SaveDirty(false); };
+        _incomingTimer.Tick += AddIncoming;
 
         OpenStore(settings.RootFolder);
         RegisterHotkeys();
@@ -155,6 +156,8 @@ public partial class MainWindow : Window
     public void DisposeServices()
     {
         StopAgentPipe();
+        _filePipe?.Dispose();
+        _incomingTimer.Stop();
         _tray.Visible = false;
         _tray.Dispose();
         _hotkeys.Dispose();
@@ -802,7 +805,7 @@ public partial class MainWindow : Window
 
         RegionButton.ToolTip = $"矩形キャプチャ ({_settings.RegionHotkey})　範囲を選んで撮る";
         WindowButton.ToolTip = $"ウィンドウキャプチャ ({_settings.WindowHotkey})　ウィンドウを選んで撮る";
-        EmptyHint.Text = $"{_settings.RegionHotkey} で矩形、{_settings.WindowHotkey} でウィンドウをキャプチャします。\n左の一覧から、以前の画像も開けます。";
+        EmptyHint.Text = $"{_settings.RegionHotkey} で矩形、{_settings.WindowHotkey} でウィンドウをキャプチャします。\n画像ファイルをここにドロップしても追加できます。\n左の一覧から、以前の画像も開けます。";
 
         bool usesPrintScreen = _settings.RegionHotkey.Contains("PrintScreen") || _settings.WindowHotkey.Contains("PrintScreen");
         if (failed.Count > 0)
@@ -838,6 +841,8 @@ public partial class MainWindow : Window
             _settings.AllowAgents = d.AllowAgents;
             _settings.AllowAgentImages = d.AllowAgentImages;
             _settings.AgentInbox = d.AgentInbox;
+            if (d.OpenWith != OpenWithEntry.IsRegistered) Try("エクスプローラーの「プログラムから開く」の登録を変えられません", () => OpenWithEntry.Set(d.OpenWith));
+            if (d.SendTo != SendToShortcut.IsRegistered) Try("エクスプローラーの「送る」の登録を変えられません", () => SendToShortcut.Set(d.SendTo));
             UpdateAgentPipe();
             if (!string.Equals(Path.GetFullPath(d.RootFolder), _store.Root, StringComparison.OrdinalIgnoreCase))
             {
@@ -1103,6 +1108,7 @@ public partial class MainWindow : Window
     {
         base.OnPreviewKeyDown(e);
         if (!e.Handled && PlaybackKey(e)) { e.Handled = true; return; }
+        if (!e.Handled && e.Key == Key.F6 && Keyboard.Modifiers == ModifierKeys.None) { if (!e.IsRepeat) CompareWithNext(); e.Handled = true; return; }
         if (e.Handled || _current is not { } s || Keyboard.FocusedElement is TextBox) return;
         bool inList = Keyboard.FocusedElement is ListBoxItem or ComboBoxItem or MenuItem or ListBox;
         e.Handled = Keyboard.Modifiers switch

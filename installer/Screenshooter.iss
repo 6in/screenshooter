@@ -48,6 +48,10 @@ Name: "{autoprograms}\Screenshooter"; Filename: "{app}\Screenshooter.exe"
 Name: "{autodesktop}\Screenshooter"; Filename: "{app}\Screenshooter.exe"; Tasks: desktopicon
 Name: "{autostartup}\Screenshooter"; Filename: "{app}\Screenshooter.exe"; Parameters: "--tray"; Tasks: startup
 
+; 「送る」と「プログラムから開く」への登録は、アプリの設定画面で利用者が行う
+[UninstallDelete]
+Type: files; Name: "{usersendto}\Screenshooter.lnk"
+
 [Run]
 Filename: "{app}\Screenshooter.exe"; Description: "Screenshooter を起動する"; Flags: nowait postinstall skipifsilent; Check: HasRuntime
 
@@ -77,9 +81,32 @@ begin
   Result := '';
 end;
 
+// アプリの設定画面で登録した「プログラムから開く」を消す (src/Screenshooter/Services/OpenWithEntry.cs)
+procedure RemoveOpenWithFor(const Extension: String);
+begin
+  RegDeleteValue(HKEY_CURRENT_USER, 'Software\Classes\' + Extension + '\OpenWithProgids', 'Screenshooter.Image');
+end;
+
+procedure RemoveOpenWith;
+begin
+  RemoveOpenWithFor('.png');
+  RemoveOpenWithFor('.jpg');
+  RemoveOpenWithFor('.jpeg');
+  RemoveOpenWithFor('.bmp');
+  RemoveOpenWithFor('.gif');
+  RemoveOpenWithFor('.tif');
+  RemoveOpenWithFor('.tiff');
+  RemoveOpenWithFor('.webp');
+  RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER, 'Software\Classes\Screenshooter.Image');
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  if CurUninstallStep = usUninstall then StopMcp;
+  if CurUninstallStep = usUninstall then
+  begin
+    StopMcp;
+    RemoveOpenWith;
+  end;
 end;
 
 function HasRuntime: Boolean;

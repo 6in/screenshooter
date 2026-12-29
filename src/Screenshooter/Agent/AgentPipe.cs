@@ -16,6 +16,9 @@ public sealed class AgentPipe : IDisposable
 
     private static string DefaultName => "Screenshooter-Agent-" + AppSettings.InstanceId;
 
+    /// <summary>後から起動したアプリが、受け取った画像ファイルの場所を起動中のアプリへ渡すための名前。AI の操作の許可とは関係なく使う。</summary>
+    public static string FilesName => "Screenshooter-Files-" + AppSettings.InstanceId;
+
     private readonly string _name;
     private readonly Func<string, JsonObject, Task<JsonObject>> _handle;
     private readonly CancellationTokenSource _stop = new();
@@ -74,12 +77,12 @@ public sealed class AgentPipe : IDisposable
 
     // ---- AI 側のプロセス ----
 
-    public static async Task<JsonObject> SendAsync(string tool, JsonObject arguments, string? name = null)
+    public static async Task<JsonObject> SendAsync(string tool, JsonObject arguments, string? name = null, int timeout = 2000)
     {
         try
         {
             using var pipe = new NamedPipeClientStream(".", name ?? DefaultName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            await pipe.ConnectAsync(2000);
+            await pipe.ConnectAsync(timeout);
             await pipe.WriteAsync(Encoding.UTF8.GetBytes(new JsonObject { ["tool"] = tool, ["arguments"] = arguments }.ToJsonString() + "\n"));
             using var reader = new StreamReader(pipe, new UTF8Encoding(false), false, 65536, true);
             if (await reader.ReadLineAsync() is { } line) return JsonNode.Parse(line)!.AsObject();

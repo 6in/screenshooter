@@ -55,10 +55,19 @@ jobs:
           "Launched: $($app.MainWindowTitle) / $((Get-Item "$dir\Screenshooter.exe").VersionInfo.ProductVersion)"
           Stop-Process $app -Force
           $app.WaitForExit()
+          $sendTo = "$env:APPDATA\Microsoft\Windows\SendTo\Screenshooter.lnk"
+          Set-Content $sendTo 'x'
+          $progId = 'HKCU:\Software\Classes\Screenshooter.Image'
+          $openWith = 'HKCU:\Software\Classes\.png\OpenWithProgids'
+          New-Item "$progId\shell\open\command" -Force | Out-Null
+          New-Item $openWith -Force | Out-Null
+          Set-ItemProperty $openWith 'Screenshooter.Image' ''
           $un = Start-Process "$dir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($un.ExitCode) { throw "uninstall: $($un.ExitCode)" }
           for ($i = 0; $i -lt 10 -and (Test-Path "$dir\Screenshooter.exe"); $i++) { Start-Sleep 1 }
           if (Test-Path "$dir\Screenshooter.exe") { throw 'files remain after uninstall' }
+          if (Test-Path $sendTo) { throw 'the Send To shortcut remains after uninstall' }
+          if ((Test-Path $progId) -or (Get-Item $openWith).Property -contains 'Screenshooter.Image') { throw 'the Open With entry remains after uninstall' }
           if (-not (Test-Path "$env:USERPROFILE\Screenshooter")) { throw 'user data was removed' }
 
       - name: Upgrade from the latest release

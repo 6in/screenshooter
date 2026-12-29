@@ -12,6 +12,11 @@ internal static class ShotComparer
     /// <summary>これだけ離れた画素までは、ひと続きの変化とみなす。</summary>
     private const int Gap = 2;
 
+    /// <summary>2つの画素の色が、見分けられないほど近いか。</summary>
+    internal static bool IsClose(int x, int y) =>
+        Math.Abs((x & 255) - (y & 255)) <= Tolerance && Math.Abs((x >> 8 & 255) - (y >> 8 & 255)) <= Tolerance
+        && Math.Abs((x >> 16 & 255) - (y >> 16 & 255)) <= Tolerance;
+
     /// <summary>変化が、点滅する縦棒くらいの細い線だけなら false。チェックの印のような小さな変化は true。</summary>
     public static bool Differs(BitmapSource a, BitmapSource b)
     {
@@ -24,8 +29,7 @@ internal static class ShotComparer
         {
             int x = pa[i], y = pb[i];
             if (x == y) continue;
-            if (Math.Abs((x & 255) - (y & 255)) <= Tolerance && Math.Abs((x >> 8 & 255) - (y >> 8 & 255)) <= Tolerance
-                && Math.Abs((x >> 16 & 255) - (y >> 16 & 255)) <= Tolerance) continue;
+            if (IsClose(x, y)) continue;
             any = changed[i] = true;
         }
         if (!any) return false;

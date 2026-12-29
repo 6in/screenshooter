@@ -60,7 +60,11 @@ internal static partial class Program
             Test("アニメ GIF", Gif);
             Test("撮影情報の帯", Evidence);
             Test("インターバル撮影の重複の判定", ShotDuplicates);
+            Test("2枚の画像の比較", Diff);
             Test("インターバル撮影の一時フォルダ", IntervalFolder);
+            Test("画像ファイルの読み込み", ImportFiles);
+            Test("「送る」への登録", SendTo);
+            Test("「プログラムから開く」への登録", OpenWith);
             Test("AI に見せるのは公開したプロジェクトだけ", AgentAccess);
             Test("AI に隠した部分を渡さず、利用者の図形も変えさせない", AgentHidesRedacted);
             Test("AI が指定した位置に図形が描かれる", AgentCoordinates);

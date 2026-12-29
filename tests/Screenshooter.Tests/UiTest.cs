@@ -21,6 +21,8 @@ internal static class UiTest
     public static void Run()
     {
         Environment.SetEnvironmentVariable("SCREENSHOOTER_SETTINGS_DIR", Path.Combine(Program._temp, "ui-settings"));
+        SendToShortcut.Folder = Directory.CreateDirectory(Path.Combine(Program._temp, "ui-sendto")).FullName; // 本物の「送る」に触れない
+        OpenWithEntry.Root = @"Software\Screenshooter-Tests-" + Guid.NewGuid().ToString("N");
         var root = Path.Combine(Program._temp, "ui-data");
         var store = new ProjectStore(root);
         var project = store.LoadProjects()[0];
@@ -191,12 +193,15 @@ internal static class UiTest
             Timer(w, settings);
             Playback(w, settings);
             AllTabs(w, settings);
+            Receive(w);
+            Compare(w);
         }
         finally
         {
             w.SaveAll();
             w.DisposeServices();
             w.Hide();
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(OpenWithEntry.Root, false);
         }
     }
 
@@ -333,6 +338,133 @@ internal static class UiTest
         Check(before.Where(s => s != kept).All(s => !s.IsImageLoaded || s == edited), "閉じる途中で、ほかの画像を読み込む");
         OpenAll();
         Check(Ids().SequenceEqual(order) && editor.Session == tabs.Items[0], "何も開いていないとき、最初の画像が表示されない");
+    }
+
+    /// <summary>表示中のタブと次のタブの比較。</summary>
+    private static void Compare(MainWindow w)
+    {
+        var tabs = (ListBox)w.FindName("Tabs");
+        var list = (ListBox)w.FindName("EntryList");
+        var toast = (TextBlock)w.FindName("ToastText");
+        var editor = (EditorView)w.FindName("Editor");
+        var folder = Directory.CreateDirectory(Path.Combine(Program._temp, "compare")).FullName;
+        ((Button)w.FindName("CloseAllButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        var before = ReadmeShot.Sample("お客様情報", "お名前", "見本 太郎", "メール", "", "電話番号", "090-0000-0000");
+        var after = ReadmeShot.Sample("お客様情報", "お名前", "見本 太郎", "メール", "taro@example.com", "電話番号", "");
+        ImageFiles.SavePng(before, Path.Combine(folder, "1前.png"));
+        ImageFiles.SavePng(after, Path.Combine(folder, "2後.png"));
+        ImageFiles.SavePng(before, Path.Combine(folder, "3同じ.png"));
+        int entries = list.Items.Count;
+        w.ReceiveFiles(Directory.GetFiles(folder));
+        WaitFor(() => tabs.Items.Count == 3 && toast.Text.Contains("3枚"), 5000);
+        EditorSession Tab(int i) => (EditorSession)tabs.Items[i];
+        void Press() => ((Button)w.FindName("CompareButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+        // 右端のタブは左端と比べる。同じなら何も作らない
+        tabs.SelectedIndex = 2;
+        Press();
+        Check(tabs.Items.Count == 3 && list.Items.Count == entries + 3 && toast.Text.Contains("違いはありません"), "同じ画像から比較画像を作る");
+
+        tabs.SelectedIndex = 0;
+        var sources = new[] { Tab(0).Doc.ToJson(), Tab(1).Doc.ToJson() };
+        w.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(w)!, 0, Key.F6) { RoutedEvent = UIElement.PreviewKeyDownEvent });
+        Pump();
+        var made = editor.Session!;
+        Check(tabs.Items.Count == 4 && list.Items.Count == entries + 4 && made == Tab(3), "比較画像がタブに出ない");
+        Check(made.Entry.Title == "比較: 1前 と 2後" && made.Doc.Description!.Contains("2か所"), "名前か説明が違う: " + made.Doc.Description);
+        Check(made.Doc.Shapes.Count == 2 && made.Doc.Shapes.All(x => x.Kind == ShapeKind.Rectangle), "違いが枠で囲まれない");
+        Check(File.Exists(Path.Combine(made.Entry.Folder, "thumbnail.png")) && sources.SequenceEqual([Tab(0).Doc.ToJson(), Tab(1).Doc.ToJson()]), "サムネイルがないか、比べた画像が変わった");
+        Shot(w, "compare");
+        made.Undo();
+        Check(made.Doc.Shapes.Count == 0, "元に戻すで枠が消えない");
+        made.Redo();
+
+        // 隠した部分の違いは、比較画像に出さない
+        foreach (int i in new[] { 0, 1 }) Tab(i).Edit(() => Tab(i).Doc.Shapes.Add(new() { Kind = ShapeKind.Redaction, Redaction = RedactionMode.Fill, X1 = 0, Y1 = 0, X2 = before.PixelWidth, Y2 = before.PixelHeight }));
+        tabs.SelectedIndex = 0;
+        Press();
+        Check(tabs.Items.Count == 4 && toast.Text.Contains("違いはありません"), "塗りつぶした部分の違いが出る");
+    }
+
+    /// <summary>ドラッグ中とドロップのイベントを送る。</summary>
+    internal static DragEventArgs Drag(UIElement target, RoutedEvent ev, IDataObject data)
+    {
+        var e = (DragEventArgs)Activator.CreateInstance(typeof(DragEventArgs), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null,
+            [data, DragDropKeyStates.None, DragDropEffects.All, target, new Point(500, 400)], null)!;
+        e.RoutedEvent = ev;
+        target.RaiseEvent(e);
+        return e;
+    }
+
+    /// <summary>「送る」で渡されたファイルを追加する。</summary>
+    private static void Receive(MainWindow w)
+    {
+        var tabs = (ListBox)w.FindName("Tabs");
+        var list = (ListBox)w.FindName("EntryList");
+        var toast = (TextBlock)w.FindName("ToastText");
+        var editor = (EditorView)w.FindName("Editor");
+        var folder = Directory.CreateDirectory(Path.Combine(Program._temp, "sent")).FullName;
+        string File_(string name) => Path.Combine(folder, name);
+        foreach (var n in new[] { "手順1", "手順2", "手順10" }) ImageFiles.SavePng(Program.Noise(80, 50), File_(n + ".png"));
+        File.WriteAllText(File_("メモ.txt"), "画像ではない");
+        int entries = list.Items.Count, open = tabs.Items.Count;
+
+        // 別のプロセスから渡されたときと同じ道を通す。ほかの画面を開いている間は待つ
+        w.ListenForFiles();
+        var dialog = new Window { Owner = w, Left = -20000, Top = -20000, Width = 100, Height = 100, WindowStartupLocation = WindowStartupLocation.Manual, ShowActivated = false, ShowInTaskbar = false };
+        dialog.Show();
+        var args = new System.Text.Json.Nodes.JsonObject { ["files"] = new System.Text.Json.Nodes.JsonArray(File_("手順10.png"), File_("手順2.png"), File_("メモ.txt"), File_("手順1.png")) };
+        var sent = Task.Run(() => Screenshooter.Agent.AgentPipe.SendAsync("add", args, Screenshooter.Agent.AgentPipe.FilesName));
+        WaitFor(() => sent.IsCompleted, 5000);
+        Check(sent.IsCompletedSuccessfully && sent.Result["ok"] != null, "ファイルを渡せない");
+        WaitFor(() => false, 500);
+        Check(list.Items.Count == entries, "ほかの画面を開いている間に追加する");
+        dialog.Close();
+        WaitFor(() => toast.Text.Contains("追加しました"), 5000);
+        Check(list.Items.Count == entries + 3 && tabs.Items.Count == open + 3, "3枚が追加されない");
+        Check(tabs.Items.Cast<EditorSession>().Skip(open).Select(s => s.Entry.Title).SequenceEqual(["手順1", "手順2", "手順10"]), "名前順にならない");
+        Check(tabs.SelectedIndex == open && editor.Session!.Entry.Title == "手順1" && ((UIElement)w.Content).IsEnabled, "最初の画像が表示されないか、操作できないまま");
+        Check(toast.Text.Contains("3枚") && toast.Text.Contains("メモ.txt") && toast.Text.Contains("画像ではない"), "結果の知らせが違う: " + toast.Text);
+        Check(tabs.Items.Cast<EditorSession>().Skip(open).All(s => File.Exists(Path.Combine(s.Entry.Folder, "thumbnail.png"))) && File.Exists(File_("手順1.png")), "サムネイルがないか、元のファイルが消えた");
+        Shot(w, "received");
+
+        // 「プログラムから開く」では1つずつ届く。届いた順ではなく名前順に並ぶ
+        entries = list.Items.Count;
+        foreach (var n in new[] { "手順10", "手順1", "手順2" }) w.ReceiveFiles([File_(n + ".png")]);
+        WaitFor(() => list.Items.Count == entries + 3 && toast.Text.Contains("3枚"), 5000);
+        Check(tabs.Items.Cast<EditorSession>().TakeLast(3).Select(s => s.Entry.Title).SequenceEqual(["手順1", "手順2", "手順10"]), "1つずつ届くと名前順にならない");
+
+        // ドロップ: ファイルだけを引き受ける
+        var hint = (UIElement)w.FindName("DropHint");
+        var files = new DataObject(DataFormats.FileDrop, new[] { File_("手順2.png"), File_("手順1.png") });
+        Check(!Drag(editor, DragDrop.PreviewDragOverEvent, new DataObject("文字")).Handled && !hint.IsVisible, "文字のドラッグまで引き受ける");
+        var over = Drag(editor, DragDrop.PreviewDragOverEvent, files);
+        Pump();
+        Check(over.Handled && over.Effects == DragDropEffects.Copy && hint.IsVisible, "ファイルのドラッグを引き受けない");
+        Shot(w, "drop");
+        Drag(editor, DragDrop.PreviewDragLeaveEvent, files);
+        Check(!hint.IsVisible, "外へ出ても案内が残る");
+        Drag(editor, DragDrop.PreviewDragOverEvent, files);
+        entries = list.Items.Count;
+        Check(Drag(editor, DragDrop.PreviewDropEvent, files).Handled && !hint.IsVisible, "ドロップを受け取らない");
+        WaitFor(() => list.Items.Count == entries + 2 && toast.Text.Contains("2枚"), 5000);
+        Check(editor.Session!.Entry.Title == "手順1" && list.Items.Count == entries + 2, "ドロップした画像が追加されない");
+
+        // 設定画面で「送る」と「プログラムから開く」への登録を切り替える
+        foreach (var on in new[] { true, false })
+        {
+            w.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+            {
+                var d = Application.Current.Windows.OfType<SettingsDialog>().Single();
+                d.Tabs.SelectedIndex = 1;
+                Pump();
+                Descendants<CheckBox>(d).Single(x => ((string)x.Content).Contains("「送る」")).IsChecked = on;
+                Descendants<CheckBox>(d).Single(x => ((string)x.Content).Contains("「プログラムから開く」")).IsChecked = on;
+                Descendants<Button>(d).Single(b => b.IsDefault).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            });
+            Descendants<Button>(w).Single(b => b.ToolTip is "設定").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Check(SendToShortcut.IsRegistered == on && OpenWithEntry.IsRegistered == on, "設定で右クリックメニューの登録が変わらない");
+        }
     }
 
     private static void ProjectMenu(MainWindow w, AppSettings settings)

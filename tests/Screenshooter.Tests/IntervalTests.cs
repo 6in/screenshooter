@@ -32,6 +32,46 @@ internal static partial class Program
         return b;
     }
 
+    private static void Diff()
+    {
+        BitmapSource Draw(int w, int h, params (int X, int Y, int W, int H, Brush Fill)[] boxes)
+        {
+            var v = new DrawingVisual();
+            using (var dc = v.RenderOpen())
+            {
+                dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, w, h));
+                foreach (var b in boxes) dc.DrawRectangle(b.Fill, null, new Rect(b.X, b.Y, b.W, b.H));
+            }
+            var r = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            r.Render(v);
+            r.Freeze();
+            return r;
+        }
+        var plain = Draw(400, 300);
+        Check(ImageDiff.Compare(plain, Draw(400, 300)) == null, "同じ画像に違いが出る");
+        Check(ImageDiff.Compare(plain, Draw(400, 300, (0, 0, 400, 300, new SolidColorBrush(Color.FromRgb(245, 250, 255))))) == null, "ごく薄い色の違いを拾う");
+
+        // 増えた黒は濃い赤、消えた黒は薄い赤、同じ部分は灰色
+        var d = ImageDiff.Compare(Draw(400, 300, (20, 30, 40, 10, Brushes.Black), (200, 200, 50, 20, Brushes.Black)), Draw(400, 300, (200, 200, 50, 20, Brushes.Black), (300, 30, 7, 9, Brushes.Black)))!;
+        Check(d.Regions.SequenceEqual([new Int32Rect(20, 30, 40, 10), new Int32Rect(300, 30, 7, 9)]), "範囲が違う: " + string.Join(" / ", d.Regions));
+        Color gone = At(d.Image, 30, 35), added = At(d.Image, 303, 35), same = At(d.Image, 210, 210);
+        Check(gone is { R: 255, G: 160, B: 160 } && added is { R: 170, G: 0, B: 0 } && same.R == same.G && same.G == same.B && same.R is > 100 and < 200 && At(d.Image, 0, 0) == Colors.White, $"色が違う: {gone} {added} {same}");
+
+        // 大きさが違うときは、片方にしかない部分も違いになる
+        d = ImageDiff.Compare(plain, Draw(420, 300))!;
+        Check(d.Image is { PixelWidth: 420, PixelHeight: 300 } && d.Regions.Single() == new Int32Rect(400, 0, 20, 300), "広がった部分が違いにならない");
+        d = ImageDiff.Compare(Draw(420, 300), Draw(400, 330))!;
+        Check(d.Image is { PixelWidth: 420, PixelHeight: 330 } && At(d.Image, 410, 320) == Colors.White, "どちらにもない部分まで違いになる");
+
+        // 細かな違いが多くても、枠を増やしすぎない
+        var dots = Enumerable.Range(0, 400).Select(i => (i % 20 * 50, i / 20 * 50, 3, 3, (Brush)Brushes.Black)).ToArray();
+        d = ImageDiff.Compare(Draw(1000, 1000), Draw(1000, 1000, dots))!;
+        Check(d.Regions.Count is >= 1 and <= ImageDiff.MaxRegions, "枠が多すぎる: " + d.Regions.Count);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        ImageDiff.Compare(Solid(Colors.White, 3840, 2160), Noise(3840, 2160));
+        Console.WriteLine($"     4K の比較: {clock.ElapsedMilliseconds} ミリ秒");
+    }
+
     private static void ShotDuplicates()
     {
         var white = Solid(Colors.White, 400, 300);
